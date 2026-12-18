@@ -464,10 +464,11 @@ function weekStrip() {
     const d = addDays(start, i);
     const trained = S.sessions.some((s) => sameDay(s.start, d));
     const isToday = sameDay(d, today);
-    const cls = trained ? 'done' : isToday ? 'today' : '';
+    const cls = trained ? `done${isToday && ui.stampToday ? ' pop' : ''}` : isToday ? 'today' : '';
     const txt = trained ? '✓' : isToday ? '今' : d < today ? '–' : '';
     h += `<div class="d" aria-label="星期${WD[i]}${trained ? '，有訓練' : ''}"><span>${WD[i]}</span><span class="dot ${cls}">${txt}</span></div>`;
   }
+  ui.stampToday = false;
   return h + '</div>';
 }
 
@@ -477,6 +478,9 @@ function weekStrip() {
 const draftTotal = (d) => d.exercises.reduce((a, e) => a + e.sets.length, 0);
 const draftDone = (d) => d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
 const exComplete = (e) => e.sets.length > 0 && e.sets.every((s) => s.done);
+
+// 第一次練某個動作時的保守起始重量（kg）：只是起點，畫面上會提醒使用者依自己狀況調整
+const STARTER_KG = { 槓鈴: 20, 啞鈴: 6, 機械: 20, 繩索: 10 };
 
 function makeDraft(day, routine) {
   const t = getToday(); const u = unit();
@@ -489,11 +493,12 @@ function makeDraft(day, routine) {
     const sets = [];
     for (let i = 0; i < Math.max(1, it.sets); i++) {
       const prev = last[i] || last[last.length - 1];
-      const kg = sug ?? prev?.kg ?? 0;
+      const starter = !prev && sug == null ? (STARTER_KG[ex.equipment] ?? 0) : 0;
+      const kg = sug ?? prev?.kg ?? starter;
       const reps = sug != null ? it.min : (prev?.reps ?? it.min);
       sets.push({ w: disp(kg, u), r: reps, done: false, last: last[i] ? `${num(disp(last[i].kg, u))} × ${last[i].reps}` : '—' });
     }
-    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', sug: sug != null ? disp(sug, u) : null, lastCount: last.length });
+    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', sug: sug != null ? disp(sug, u) : null, lastCount: last.length, starter: !last.length && (STARTER_KG[ex.equipment] ?? 0) > 0 });
   }
   return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: u, start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
 }
@@ -518,9 +523,12 @@ function vWorkout() {
 
   h += `<div id="rest-slot">${restCard()}</div>`;
 
+  if (ex.starter) {
+    h += `<div class="suggest"><span>🌱</span><div>第一次練這個動作，先放了保守的起始重量，請依自己的狀況調整，從輕開始。</div></div>`;
+  }
   h += `<div class="card" style="padding:12px"><div class="sets-head"><span>組</span><span>上次</span><span>重量 ${d.unit}</span><span>次數</span><span>完成</span></div>`;
   ex.sets.forEach((s, j) => {
-    h += `<div class="set-row ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span><span class="last">${esc(s.last)}</span>
+    h += `<div class="set-row ${s.done ? 'done' : ''} ${ui.pop === `${idx}:${j}` ? 'pop' : ''}"><span class="n">${j + 1}</span><span class="last">${esc(s.last)}</span>
       <input inputmode="decimal" enterkeyhint="done" value="${s.w || s.w === 0 ? num(+s.w) : ''}" placeholder="0" data-in="setW" data-j="${j}" aria-label="第 ${j + 1} 組重量">
       <input inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" value="${s.r ?? ''}" placeholder="0" data-in="setR" data-j="${j}" aria-label="第 ${j + 1} 組次數">
       <button class="check" data-a="toggleSet" data-j="${j}" aria-label="${s.done ? `第 ${j + 1} 組已完成` : `完成第 ${j + 1} 組`}">${ICON.check}</button></div>`;
@@ -544,6 +552,7 @@ function vWorkout() {
     h += `${idx > 0 ? `<button class="btn secondary" data-a="goEx" data-i="${idx - 1}">回到上一個動作</button><div class="mt8"></div>` : ''}
       <button class="btn" data-a="workoutFinish">完成訓練</button>`;
   }
+  ui.pop = null;
   return h;
 }
 
@@ -647,6 +656,7 @@ function finishWorkout() {
   const t = getToday(); t.overrideDayId = null; t.forceTrain = false; t.swaps = {};
   S.draft = null;
   S.lastSummary = { id: session.id, prs };
+  ui.stampToday = true; // 回到今日頁時，今天的圓點蓋章一次
   save(); keepAwake(false);
   go('summary/' + session.id);
 }
@@ -1167,6 +1177,7 @@ const A = {
       return;
     }
     s.done = !s.done;
+    ui.pop = s.done ? `${idx}:${d.j}` : null; // 只讓剛打勾的那一組播放動畫
     if (s.done) {
       const sec = ex.rest > 0 ? ex.rest : S.settings.defaultRest;
       dr.restTotal = sec; dr.restEnd = Date.now() + sec * 1000;

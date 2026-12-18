@@ -262,3 +262,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 }
 #toast.show { opacity: 1; }
 .empty { text-align: center; color: var(--sub); padding: 24px 8px; }
+
+/* 打勾一組：橘色圓點落下並擴散一圈，像在紀錄本上蓋章。只在剛打勾的那一組播放 */
+.set-row.pop .check, .week .dot.pop { animation: stamp .45s cubic-bezier(.25, 1, .5, 1), ripple .6s ease-out; }
+@keyframes stamp { from { transform: scale(.75); } to { transform: scale(1); } }
+@keyframes ripple { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 14px transparent; } }
+@media (prefers-reduced-motion: reduce) { .set-row.pop .check, .week .dot.pop { animation: none; } }
