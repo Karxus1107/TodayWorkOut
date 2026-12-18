@@ -1,0 +1,1449 @@
+// 今天練什麼（網頁版 PWA）
+// 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
+import { CATALOG, BUILTIN_ROUTINE } from './data.js';
+
+const APP_VERSION = '1.0.0（網頁版）';
+const STORE_KEY = 'todayWorkout.v1';
+
+// ============================================================
+// 常數
+// ============================================================
+const PARTS = ['胸', '背', '肩', '腿', '手臂', '核心'];
+const EQUIPS = ['槓鈴', '啞鈴', '機械', '繩索', '自體重'];
+const GOALS = {
+  muscle: ['增肌', '練大肌肉量'], cut: ['減脂', '保留肌肉、降體脂'],
+  strength: ['增加力量', '大重量、低次數'], fit: ['維持體能', '規律運動就好']
+};
+const LEVELS = {
+  beginner: ['新手（0–6 個月）', '新手'], intermediate: ['有經驗（6 個月–2 年）', '有經驗'], advanced: ['進階（2 年以上）', '進階']
+};
+const ACCESS = {
+  gym: ['健身房器材', '槓鈴、啞鈴、機械、繩索都有', EQUIPS],
+  dumbbell: ['只有啞鈴', '在家用啞鈴與自體重訓練', ['啞鈴', '自體重']],
+  bodyweight: ['徒手', '不需要任何器材', ['自體重']]
+};
+const APPEARANCE = { dark: '深色', light: '淺色', system: '跟隨系統' };
+const FEELINGS = ['太輕鬆', '剛剛好', '太吃力'];
+const WD = ['一', '二', '三', '四', '五', '六', '日'];
+const LB_PER_KG = 2.20462;
+
+const BUILTINS = CATALOG.map(([key, name, en, part, secondary, equipment, steps, mistakes], i) =>
+  ({ id: key, key, name, en, part, secondary, equipment, steps, mistakes, custom: false, order: i }));
+const BUILTIN_MAP = new Map(BUILTINS.map((e) => [e.id, e]));
+
+// ============================================================
+// 小工具
+// ============================================================
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (sel) => document.querySelector(sel);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
+const dayKey = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+/** 週一 = 1 … 週日 = 7 */
+const weekdayOf = (d) => { const w = new Date(d).getDay(); return w === 0 ? 7 : w; };
+const startOfWeek = (d) => { const x = startOfDay(d); x.setDate(x.getDate() - (weekdayOf(x) - 1)); return x; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+
+const Fmt = {
+  dayHeader: (d) => `${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${WD[weekdayOf(d) - 1]}`,
+  monthDay: (d) => `${d.getMonth() + 1} 月 ${d.getDate()} 日`,
+  short: (d) => `${d.getMonth() + 1}/${d.getDate()}`,
+  month: (d) => `${d.getFullYear()} 年 ${d.getMonth() + 1} 月`,
+  clock(sec) {
+    const s = Math.max(0, Math.floor(sec)); const p = (n) => String(n).padStart(2, '0');
+    return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s % 3600 / 60))}:${p(s % 60)}` : `${p(Math.floor(s / 60))}:${p(s % 60)}`;
+  },
+  minutes: (ms) => `${Math.max(1, Math.round(ms / 60000))} 分`,
+  grouped: (v) => Math.round(v).toLocaleString('zh-TW')
+};
+
+// 重量：資料一律存公斤，畫面依設定顯示 kg 或 lb
+const unit = () => S.settings.unit;
+const disp = (kg, u = unit()) => (u === 'kg' ? kg : Math.round(kg * LB_PER_KG * 10) / 10);
+const toKg = (v, u = unit()) => (u === 'kg' ? v : v / LB_PER_KG);
+const num = (v) => (Math.abs(v - Math.round(v)) < 0.001 ? String(Math.round(v)) : v.toFixed(1));
+const wText = (kg, u = unit()) => `${num(disp(kg, u))} ${u}`;
+
+// ============================================================
+// 資料
+// ============================================================
+function defaults() {
+  return {
+    v: 1,
+    settings: {
+      onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
+      appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, hideInstallTip: false
+    },
+    custom: [],       // 自訂動作
+    favs: [],         // 收藏的動作 id
+    routines: [],     // 課表
+    sessions: [],     // 訓練紀錄（新 → 舊）
+    today: null,      // 只對今天有效的調整
+    draft: null,      // 進行中的訓練（關掉 App 也會保留）
+    lastSummary: null
+  };
+}
+
+let S;
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw); const d = defaults();
+      return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) } };
+    }
+  } catch (e) { console.warn(e); }
+  return null;
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
+  catch (e) { toast('儲存失敗：手機空間不足？'); console.error(e); }
+}
+
+const allExercises = () => [...BUILTINS, ...S.custom];
+const exById = (id) => BUILTIN_MAP.get(id) || S.custom.find((e) => e.id === id) || null;
+const sortIndex = (e) => (e.custom ? 100000 + (e.created || 0) / 1e13 : e.order);
+const isFav = (id) => S.favs.includes(id);
+const tagLine = (e) => `${e.equipment}・${e.part}${e.secondary ? '、' + e.secondary : ''}`;
+const partsLine = (e) => (e.secondary ? `${e.part}・${e.secondary}` : e.part);
+function exIcon(e) {
+  if (!e) return '❔';
+  switch (e.equipment) {
+    case '槓鈴': return '🏋️'; case '啞鈴': return '💪'; case '機械': return '⚙️'; case '繩索': return '🪢';
+    default: return e.part === '核心' ? '🧘' : '🤸';
+  }
+}
+
+function seed() {
+  const r = {
+    id: uid(), name: BUILTIN_ROUTINE.name, subtitle: BUILTIN_ROUTINE.subtitle, source: 'mine', active: true, next: 0,
+    created: Date.now(),
+    days: BUILTIN_ROUTINE.days.map((d) => ({
+      id: uid(), name: d.name, parts: d.parts, weekdays: [],
+      items: d.items.map((it) => ({ id: uid(), ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
+    }))
+  };
+  S.routines.push(r);
+  regenerateAuto();
+}
+
+// ---------- 課表 ----------
+const daySets = (day) => day.items.reduce((a, it) => a + it.sets, 0);
+const dayCountLine = (day) => `${day.items.length} 個動作・${daySets(day)} 組`;
+const dayMinutes = (day) => {
+  const sec = day.items.reduce((a, it) => a + it.sets * (45 + it.rest), 0);
+  return Math.max(5, Math.round(sec / 60 / 5) * 5);
+};
+const dayPreview = (day) => {
+  const names = day.items.map((it) => exById(it.ex)?.name).filter(Boolean);
+  return names.slice(0, 3).join('、') + (names.length > 3 ? '…' : '');
+};
+const weekdayText = (day) => (day.weekdays.length ? '每週' + [...day.weekdays].sort().map((w) => WD[w - 1]).join('、') : '依順序輪替');
+const planText = (it) => `${it.sets} 組 × ${it.min === it.max ? it.min : `${it.min}–${it.max}`} 下`;
+const nextDay = (r) => (r.days.length ? r.days[((r.next % r.days.length) + r.days.length) % r.days.length] : null);
+const routineOf = (dayId) => S.routines.find((r) => r.days.some((d) => d.id === dayId));
+const findDay = (rid, did) => { const r = S.routines.find((x) => x.id === rid); return { r, d: r?.days.find((x) => x.id === did) }; };
+function dayIndexText(day) {
+  const r = routineOf(day.id); if (!r) return '';
+  return `DAY ${r.days.findIndex((d) => d.id === day.id) + 1} / ${r.days.length}`;
+}
+
+function activeRoutine() {
+  const rs = S.routines;
+  return rs.find((r) => r.active && r.days.length) || rs.find((r) => r.source === 'mine' && r.days.length)
+    || rs.find((r) => r.source === 'auto' && r.days.length) || null;
+}
+
+function getToday() {
+  if (!S.today || S.today.dayKey !== dayKey()) S.today = { dayKey: dayKey(), overrideDayId: null, skipped: false, forceTrain: false, swaps: {} };
+  return S.today;
+}
+
+function resolveToday() {
+  const r = activeRoutine(); const rot = r && nextDay(r);
+  if (!r || !rot) return { type: 'empty' };
+  const t = getToday(); const now = new Date();
+  if (!t.forceTrain) {
+    const s = S.sessions.find((x) => sameDay(x.start, now));
+    if (s) return { type: 'done', session: s, next: rot, routine: r };
+  }
+  if (t.overrideDayId) {
+    const d = r.days.find((x) => x.id === t.overrideDayId);
+    if (d) return { type: 'train', day: d, routine: r };
+  }
+  if (t.skipped) return { type: 'rest', next: rot, routine: r };
+  if (r.days.some((d) => d.weekdays.length)) {
+    const d = r.days.find((x) => x.weekdays.includes(weekdayOf(now)));
+    if (d) return { type: 'train', day: d, routine: r };
+    return t.forceTrain ? { type: 'train', day: rot, routine: r } : { type: 'rest', next: rot, routine: r };
+  }
+  return { type: 'train', day: rot, routine: r };
+}
+
+function streakWeeks() {
+  const weeks = new Set(S.sessions.map((s) => startOfWeek(s.start).getTime()));
+  let cur = startOfWeek(new Date());
+  if (!weeks.has(cur.getTime())) cur = addDays(cur, -7);
+  let n = 0;
+  while (weeks.has(cur.getTime())) { n++; cur = addDays(cur, -7); }
+  return n;
+}
+
+// ---------- App 自動安排 ----------
+const QUADS = new Set(['hack_squat', 'leg_press', 'back_squat', 'front_squat', 'goblet_squat', 'bulgarian_split_squat', 'walking_lunge', 'leg_extension', 'bw_squat', 'step_up', 'smith_squat', 'hip_abduction']);
+const HAMS = new Set(['rdl', 'db_rdl', 'seated_leg_curl', 'lying_leg_curl', 'hip_thrust', 'glute_bridge', 'cable_kickback']);
+const CALVES = new Set(['standing_calf_raise', 'seated_calf_raise', 'single_leg_calf_raise']);
+const TRI_EXTRA = new Set(['close_grip_bench', 'diamond_push_up', 'bench_dip']);
+void QUADS;
+
+function slotOf(e) {
+  switch (e.part) {
+    case '胸': return 'chest'; case '背': return 'back'; case '肩': return 'shoulders'; case '核心': return 'core';
+    case '手臂': return e.name.includes('三頭') || TRI_EXTRA.has(e.key) ? 'triceps' : 'biceps';
+    case '腿': return CALVES.has(e.key) ? 'calves' : HAMS.has(e.key) ? 'hams' : 'quads';
+    default: return 'core';
+  }
+}
+
+const SLOTS = {
+  fullA: ['quads', 'chest', 'back', 'shoulders', 'hams', 'biceps', 'triceps'],
+  fullB: ['hams', 'back', 'chest', 'shoulders', 'quads', 'triceps', 'core'],
+  fullC: ['quads', 'chest', 'back', 'hams', 'shoulders', 'biceps', 'core'],
+  upper: ['chest', 'back', 'shoulders', 'chest', 'back', 'biceps', 'triceps'],
+  lower: ['quads', 'hams', 'quads', 'hams', 'calves', 'core', 'quads'],
+  push: ['chest', 'chest', 'shoulders', 'shoulders', 'chest', 'triceps', 'triceps'],
+  pull: ['back', 'back', 'back', 'shoulders', 'back', 'biceps', 'biceps'],
+  legs: ['quads', 'hams', 'quads', 'hams', 'quads', 'calves', 'core']
+};
+
+function templates(days, level) {
+  const T = (name, parts, slots, variant) => ({ name, parts, slots, variant });
+  const fA = T('全身 A', '全身', SLOTS.fullA, 0), fB = T('全身 B', '全身', SLOTS.fullB, 1), fC = T('全身 C', '全身', SLOTS.fullC, 2);
+  const up = (v, s) => T(`上半身 ${s}`.trim(), '胸・背・肩・手臂', SLOTS.upper, v);
+  const low = (v, s) => T(`下半身 ${s}`.trim(), '股四頭・腿後側・臀', SLOTS.lower, v);
+  const pu = (v, s) => T(`推日${s}`, '胸・肩・三頭', SLOTS.push, v);
+  const pl = (v, s) => T(`拉日${s}`, '背・二頭', SLOTS.pull, v);
+  const lg = (v, s) => T(`腿日${s}`, '腿・臀・小腿', SLOTS.legs, v);
+  if (days <= 2) return ['全身', [fA, fB]];
+  if (days === 3) return level === 'beginner' ? ['全身', [fA, fB, fC]] : ['推拉腿', [pu(0, ''), pl(0, ''), lg(0, '')]];
+  if (days === 4) return ['上下半身', [up(0, 'A'), low(0, 'A'), up(1, 'B'), low(1, 'B')]];
+  if (days === 5) return ['推拉腿＋上下半身', [pu(0, ''), pl(0, ''), lg(0, ''), up(1, ''), low(1, '')]];
+  return ['推拉腿 ×2', [pu(0, ' A'), pl(0, ' A'), lg(0, ' A'), pu(1, ' B'), pl(1, ' B'), lg(1, ' B')]];
+}
+function autoWeekdays(days) {
+  if (days <= 2) return [[1], [4]];
+  if (days === 3) return [[1], [3], [5]];
+  if (days === 4) return [[1], [2], [4], [5]];
+  if (days === 5) return [[1], [2], [3], [5], [6]];
+  return [[1], [2], [3], [4], [5], [6]];
+}
+const exerciseCount = (min) => (min < 40 ? 4 : min < 55 ? 5 : 7);
+function prescription(goal, level, index) {
+  const main = index < 2; let p;
+  switch (goal) {
+    case 'cut': p = [3, 12, 15, 60]; break;
+    case 'strength': p = main ? [4, 4, 6, 180] : [3, 6, 10, 120]; break;
+    case 'fit': p = [2, 10, 15, 60]; break;
+    default: p = [3, 8, 12, main ? 120 : 90];
+  }
+  if (level === 'beginner') p[0] = Math.max(2, p[0] - 1);
+  if (level === 'advanced' && main) p[0] += 1;
+  return { sets: p[0], min: p[1], max: p[2], rest: p[3] };
+}
+
+function regenerateAuto(prefs = S.settings) {
+  const old = S.routines.filter((r) => r.source === 'auto');
+  const wasActive = old.some((r) => r.active);
+  S.routines = S.routines.filter((r) => r.source !== 'auto');
+
+  const allowed = ACCESS[prefs.equipment]?.[2] || EQUIPS;
+  const pool = BUILTINS.filter((e) => allowed.includes(e.equipment));
+  const bySlot = {};
+  for (const e of pool) (bySlot[slotOf(e)] ||= []).push(e);
+
+  const [split, tpl] = templates(prefs.days, prefs.level);
+  const wds = autoWeekdays(prefs.days);
+  const count = exerciseCount(prefs.minutes);
+  const routine = {
+    id: uid(), name: `${split}・一週 ${tpl.length} 練`,
+    subtitle: `依你的目標「${GOALS[prefs.goal][0]}」、每次 ${prefs.minutes} 分鐘、${ACCESS[prefs.equipment][0]}安排`,
+    source: 'auto', active: wasActive, next: 0, created: Date.now(), days: []
+  };
+  tpl.forEach((t, i) => {
+    const day = { id: uid(), name: t.name, parts: t.parts, weekdays: wds[i] || [], items: [] };
+    const used = new Set();
+    for (const s of t.slots) {
+      if (day.items.length >= count) break;
+      const c = bySlot[s] || [];
+      if (!c.length) continue;
+      let pick = null;
+      for (let k = 0; k < c.length; k++) { const x = c[(t.variant + k) % c.length]; if (!used.has(x.key)) { pick = x; break; } }
+      if (!pick) continue;
+      used.add(pick.key);
+      const p = prescription(prefs.goal, prefs.level, day.items.length);
+      day.items.push({ id: uid(), ex: pick.id, sets: p.sets, min: p.min, max: p.max, rest: p.rest });
+    }
+    routine.days.push(day);
+  });
+  S.routines.push(routine);
+  const hasMine = S.routines.some((r) => r.source === 'mine' && r.active && r.days.length);
+  if (!hasMine) { S.routines.forEach((r) => { r.active = false; }); routine.active = true; }
+}
+
+// ---------- 進度與加重 ----------
+function lastSets(ex) {
+  for (const s of S.sessions) {
+    const sets = s.sets.filter((r) => r.done && (r.exId === ex.id || (!exById(r.exId) && r.name === ex.name))).sort((a, b) => a.idx - b.idx);
+    if (sets.length) return sets;
+  }
+  return [];
+}
+function suggestKg(ex, last, plannedSets, repMax) {
+  if (!last.length || last.length < plannedSets || !last.every((r) => r.reps >= repMax)) return null;
+  const top = Math.max(...last.map((r) => r.kg));
+  if (!(top > 0)) return null;
+  return top + (ex.part === '腿' ? 5 : 2.5);
+}
+function bestWeight(exId, sessions = S.sessions) {
+  let best = null;
+  for (const s of sessions) for (const r of s.sets) if (r.done && r.exId === exId) best = Math.max(best ?? 0, r.kg);
+  return best;
+}
+const doneSets = (s) => s.sets.filter((r) => r.done);
+const volumeKg = (s) => doneSets(s).reduce((a, r) => a + r.kg * r.reps, 0);
+function groups(s) {
+  const sorted = [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx);
+  const out = [];
+  for (const r of sorted) {
+    const last = out[out.length - 1];
+    if (last && last.order === r.order) last.sets.push(r); else out.push({ order: r.order, name: r.name, sets: [r] });
+  }
+  return out;
+}
+
+// ============================================================
+// 畫面狀態（不存檔）
+// ============================================================
+const ui = {
+  plansSeg: 'mine', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null,
+  ob: null, picker: null, sheet: null, lastRoute: ''
+};
+
+// ============================================================
+// 圖示
+// ============================================================
+const ICON = {
+  flame: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.6 2.2c.4 3.4 3 5.3 4.4 7.4A7 7 0 1 1 5 14c0-2.8 1.5-4.7 3-6 .1 1.9.9 3.3 2.1 4 .2-3.6 1.2-6.6 2.5-9.8z"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  me: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3.2"/><path d="M6.2 18.5c1.4-2.3 3.4-3.4 5.8-3.4s4.4 1.1 5.8 3.4"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h13l-3-3M20 15H7l3 3"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></svg>',
+  starFill: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  chev: '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 1l6 6-6 6"/></svg>',
+  back: '<svg width="11" height="19" viewBox="0 0 11 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5l-8 8 8 8"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 10l6 6 6-6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  share: '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M8 13V1M4 5l4-4 4 4M3 8H1v11h14V8h-2"/></svg>'
+};
+
+// ============================================================
+// 路由
+// ============================================================
+function route() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [name = '', ...params] = raw.split('/').map(decodeURIComponent);
+  return { name: name || 'today', params };
+}
+function go(path) { location.hash = '#/' + path; }
+
+function render() {
+  if (!S.settings.onboarded && route().name !== 'onboarding') { ui.ob = null; go('onboarding'); return; }
+  const r = route();
+  const tabRoutes = { today: 'today', plans: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', me: 'me' };
+  const fullscreen = ['workout', 'summary', 'onboarding'].includes(r.name);
+  document.body.classList.toggle('no-tabs', fullscreen);
+  const views = {
+    today: vToday, plans: vPlans, day: vDayEditor, item: vItemEditor, library: vLibrary, ex: vExercise, 'custom-new': vCustomForm,
+    history: vHistory, session: vSession, prs: vPRList, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
+  };
+  const fn = views[r.name] || vToday;
+  let html;
+  try { html = fn(...r.params); }
+  catch (e) { console.error(e); html = `<div class="empty">畫面發生錯誤：${esc(e.message)}<br><button class="link" data-a="go" data-to="today">回到首頁</button></div>`; }
+  if (html === null) return; // 該畫面自己轉址了
+  $('#view').innerHTML = html;
+  const tab = tabRoutes[r.name] ?? (ui.lastTab || 'today');
+  if (tabRoutes[r.name]) ui.lastTab = tab;
+  renderTabbar(tab);
+  const key = location.hash;
+  if (ui.lastRoute !== key) { window.scrollTo(0, 0); ui.lastRoute = key; }
+  if (r.name === 'workout') tick();
+}
+
+function renderTabbar(active) {
+  const tabs = [['today', '今日', ICON.flame], ['plans', '菜單', ICON.list], ['history', '紀錄', ICON.cal], ['me', '我的', ICON.me]];
+  $('#tabbar').innerHTML = `<div class="tabs">${tabs.map(([k, t, i]) =>
+    `<button class="tab" data-a="go" data-to="${k}" ${active === k ? 'aria-current="page"' : ''}>${i}<span>${t}</span></button>`).join('')}</div>`;
+}
+
+function topbar({ left = '', title = '', right = '' }) {
+  return `<div class="topbar"><div class="side">${left}</div><div class="title">${title}</div><div class="side right">${right}</div></div>`;
+}
+const backBtn = (to, label = '返回') => `<button class="navbtn" data-a="go" data-to="${esc(to)}">${ICON.back}<span>${esc(label)}</span></button>`;
+
+// ============================================================
+// 畫面：今日
+// ============================================================
+function vToday() {
+  const res = resolveToday();
+  const streak = streakWeeks();
+  let h = `<div class="hero-head"><div><div class="date">${Fmt.dayHeader(new Date())}</div><h1>今天練什麼</h1></div>
+    <div class="row" style="gap:6px">${streak > 0 ? `<span class="pill">🔥 連續 ${streak} 週</span>` : ''}
+    <button class="icon-btn" data-a="todayMenu" aria-label="今日選項">${ICON.more}</button></div></div>`;
+
+  if (S.draft) {
+    h += `<div class="banner"><div class="grow"><b>訓練進行中：${esc(S.draft.title)}</b>已完成 ${draftDone(S.draft)} / ${draftTotal(S.draft)} 組</div>
+      <button class="btn inline" data-a="go" data-to="workout">繼續</button></div>`;
+  }
+
+  if (res.type === 'train') {
+    const d = res.day;
+    h += `<div class="card hl p20 stack">
+      <div class="kicker">今天練 · ${dayIndexText(d)} · ${esc(d.parts)}</div>
+      <h2 class="h-xl">${esc(d.name)}</h2>
+      <div class="foot">${d.items.length} 個動作 · ${daySets(d)} 組 · 約 ${dayMinutes(d)} 分鐘 · 來自「${res.routine.source === 'auto' ? 'App 推薦' : '我的課表'}」</div>
+      <button class="btn mt8" data-a="startWorkout" data-day="${d.id}">▶︎ 開始訓練</button></div>`;
+    h += weekStrip();
+    h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">點右側可換動作</span></div>`;
+    const t = getToday();
+    h += `<div class="card p0 list">${d.items.map((it, i) => {
+      const ex = exById(t.swaps[it.id] || it.ex);
+      const last = ex ? lastSets(ex) : [];
+      const lastText = last.length ? wText(Math.max(...last.map((r) => r.kg))) : '—';
+      return `<div class="item"><span class="num-dot">${i + 1}</span>
+        <button class="grow" style="text-align:left" data-a="exSheet" data-id="${ex ? esc(ex.id) : ''}">
+          <div class="name">${esc(ex?.name || '（動作已刪除）')} ${t.swaps[it.id] ? '<span class="badge">已換</span>' : ''}</div>
+          <div class="meta">${planText(it)} · 上次 ${lastText}</div></button>
+        <button class="icon-btn" data-a="swapSheet" data-item="${it.id}" aria-label="換一個動作">${ICON.swap}</button></div>`;
+    }).join('') || '<div class="empty">這天的菜單沒有動作，請到「菜單」加入。</div>'}</div>`;
+  } else if (res.type === 'rest') {
+    const t = getToday();
+    h += `<div class="card p20 stack"><h2 class="h-l">${t.skipped ? '今天跳過' : '今天是休息日'}</h2>
+      ${res.next ? `<div class="sub">下一次：${esc(res.next.name)}（${esc(res.next.parts)}）</div>` : ''}
+      <button class="btn mt8" data-a="forceTrain">還是想練，開始下一天</button></div>` + weekStrip();
+  } else if (res.type === 'done') {
+    const s = res.session;
+    h += `<div class="card p20 stack"><div class="kicker">✓ 今天已完成</div><h2 class="h-l">${esc(s.title)}</h2>
+      <div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · 總量 ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div>
+      ${res.next ? `<div class="sub">下一次：${esc(res.next.name)}</div>` : ''}
+      <button class="btn secondary mt8" data-a="forceTrain">再加練一次</button></div>` + weekStrip();
+  } else {
+    h += `<div class="card p20 stack"><h2 class="h-m">還沒有課表</h2>
+      <div class="sub">到「菜單」分頁建立自己的菜單，或使用 App 推薦的課表。</div>
+      <button class="btn" data-a="autoPlan">幫我自動安排</button></div>`;
+  }
+  // 安裝提示：練過一次之後才出現，放在最底，不擋住「開始訓練」
+  if (!isStandalone() && !S.settings.hideInstallTip && S.sessions.length) {
+    h += `<div class="banner"><div class="grow"><b>加到主畫面，用起來像 App</b>在 Safari 點下方的 ${ICON.share}「分享」→「加入主畫面」。</div>
+      <button class="icon-btn" data-a="hideTip" aria-label="關閉提示">✕</button></div>`;
+  }
+  return h;
+}
+
+function weekStrip() {
+  const start = startOfWeek(new Date()); const today = startOfDay(new Date());
+  let h = '<div class="week">';
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(start, i);
+    const trained = S.sessions.some((s) => sameDay(s.start, d));
+    const isToday = sameDay(d, today);
+    const cls = trained ? 'done' : isToday ? 'today' : '';
+    const txt = trained ? '✓' : isToday ? '今' : d < today ? '–' : '';
+    h += `<div class="d" aria-label="星期${WD[i]}${trained ? '，有訓練' : ''}"><span>${WD[i]}</span><span class="dot ${cls}">${txt}</span></div>`;
+  }
+  return h + '</div>';
+}
+
+// ============================================================
+// 畫面：訓練中
+// ============================================================
+const draftTotal = (d) => d.exercises.reduce((a, e) => a + e.sets.length, 0);
+const draftDone = (d) => d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+const exComplete = (e) => e.sets.length > 0 && e.sets.every((s) => s.done);
+
+function makeDraft(day, routine) {
+  const t = getToday(); const u = unit();
+  const exercises = [];
+  for (const it of day.items) {
+    const ex = exById(t.swaps[it.id] || it.ex);
+    if (!ex) continue;
+    const last = lastSets(ex);
+    const sug = S.settings.autoProgress ? suggestKg(ex, last, it.sets, it.max) : null;
+    const sets = [];
+    for (let i = 0; i < Math.max(1, it.sets); i++) {
+      const prev = last[i] || last[last.length - 1];
+      const kg = sug ?? prev?.kg ?? 0;
+      const reps = sug != null ? it.min : (prev?.reps ?? it.min);
+      sets.push({ w: disp(kg, u), r: reps, done: false, last: last[i] ? `${num(disp(last[i].kg, u))} × ${last[i].reps}` : '—' });
+    }
+    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', sug: sug != null ? disp(sug, u) : null, lastCount: last.length });
+  }
+  return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: u, start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
+}
+
+function vWorkout() {
+  const d = S.draft;
+  if (!d) { go('today'); return null; }
+  const head = topbar({
+    left: `<button class="navbtn" data-a="workoutExit" aria-label="離開訓練">✕</button>`,
+    title: `<div>${esc(d.title)}</div><div class="small sub mono" id="elapsed">${Fmt.clock((Date.now() - d.start) / 1000)}</div>`
+  });
+  if (!d.exercises.length) {
+    return head + `<div class="empty">這天的菜單沒有動作<br>請到「菜單」分頁加入動作。</div><button class="btn secondary" data-a="discardWorkout">離開</button>`;
+  }
+  const idx = clamp(d.cur, 0, d.exercises.length - 1);
+  const ex = d.exercises[idx];
+  const repText = ex.min === ex.max ? ex.min : `${ex.min}–${ex.max}`;
+  let h = head + `<div style="margin:8px 0 14px">
+    <button class="kicker" data-a="exerciseList" style="min-height:32px">動作 ${idx + 1} / ${d.exercises.length} · ${ex.sets.length} 組 × ${repText} 下 ▾</button>
+    <h1 class="h-xl">${esc(ex.name)}</h1>
+    <div class="sub">${esc(ex.partsLine)} · <button class="accent" data-a="exSheet" data-id="${esc(ex.exId)}">看動作說明</button></div></div>`;
+
+  h += `<div id="rest-slot">${restCard()}</div>`;
+
+  h += `<div class="card" style="padding:12px"><div class="sets-head"><span>組</span><span>上次</span><span>重量 ${d.unit}</span><span>次數</span><span>完成</span></div>`;
+  ex.sets.forEach((s, j) => {
+    h += `<div class="set-row ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span><span class="last">${esc(s.last)}</span>
+      <input inputmode="decimal" enterkeyhint="done" value="${s.w || s.w === 0 ? num(+s.w) : ''}" placeholder="0" data-in="setW" data-j="${j}" aria-label="第 ${j + 1} 組重量">
+      <input inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" value="${s.r ?? ''}" placeholder="0" data-in="setR" data-j="${j}" aria-label="第 ${j + 1} 組次數">
+      <button class="check" data-a="toggleSet" data-j="${j}" aria-label="${s.done ? `第 ${j + 1} 組已完成` : `完成第 ${j + 1} 組`}">${ICON.check}</button></div>`;
+  });
+  h += `<div class="btn-row mt12"><button class="btn secondary small" data-a="addSet">＋ 一組</button>
+    <button class="btn secondary small" data-a="removeSet" ${ex.sets.length <= 1 ? 'disabled' : ''}>－ 一組</button>
+    <button class="btn secondary small" data-a="noteSheet">${ex.note ? '改備註' : '加備註'}</button></div>
+    ${ex.note ? `<div class="foot mt8">備註：${esc(ex.note)}</div>` : ''}</div>`;
+
+  if (ex.sug != null) {
+    h += `<div class="suggest"><span>📈</span><div>上次 ${ex.lastCount} 組都做到 ${ex.max} 下（區間上限），這次建議加重到 <b class="accent">${num(ex.sug)} ${d.unit}</b>。</div></div>`;
+  }
+
+  if (idx + 1 < d.exercises.length) {
+    const n = d.exercises[idx + 1];
+    h += `<div class="card row"><div class="grow"><div class="small sub">下一個動作</div><div class="h-s">${esc(n.name)} · ${n.sets.length} 組</div></div>
+      ${idx > 0 ? `<button class="btn secondary inline" data-a="goEx" data-i="${idx - 1}">上一個</button>` : ''}
+      <button class="btn inline" data-a="goEx" data-i="${idx + 1}">下一個</button></div>
+      <button class="btn secondary" data-a="workoutFinish">提早結束訓練</button>`;
+  } else {
+    h += `${idx > 0 ? `<button class="btn secondary" data-a="goEx" data-i="${idx - 1}">回到上一個動作</button><div class="mt8"></div>` : ''}
+      <button class="btn" data-a="workoutFinish">完成訓練</button>`;
+  }
+  return h;
+}
+
+function restCard() {
+  const d = S.draft;
+  if (!d || !d.restEnd) return '';
+  const remain = Math.max(0, Math.ceil((d.restEnd - Date.now()) / 1000));
+  const p = d.restTotal > 0 ? remain / d.restTotal : 0;
+  const C = 2 * Math.PI * 24;
+  return `<div class="card hl rest" style="padding:14px">
+    <svg class="ring" viewBox="0 0 54 54"><circle cx="27" cy="27" r="24" style="stroke:var(--line)"/>
+      <circle id="ring-p" cx="27" cy="27" r="24" style="stroke:var(--accent)" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p)}" transform="rotate(-90 27 27)"/></svg>
+    <div><div class="small sub">組間休息</div><div class="clock" id="rest-clock">${Fmt.clock(remain)}</div></div>
+    <div class="rest-btns"><button data-a="restAdj" data-d="-15">−15</button><button data-a="restAdj" data-d="15">+15</button><button data-a="restStop">跳過</button></div></div>`;
+}
+
+// 每 0.5 秒更新計時（只改數字，不重畫整頁，避免輸入框失焦）
+function tick() {
+  const d = S.draft;
+  if (!d || route().name !== 'workout') return;
+  const el = $('#elapsed'); if (el) el.textContent = Fmt.clock((Date.now() - d.start) / 1000);
+  if (d.restEnd) {
+    if (Date.now() >= d.restEnd) {
+      d.restEnd = null; save();
+      $('#rest-slot').innerHTML = '';
+      restDone();
+      return;
+    }
+    const slot = $('#rest-slot');
+    if (slot && !slot.firstElementChild) slot.innerHTML = restCard();
+    const remain = Math.max(0, Math.ceil((d.restEnd - Date.now()) / 1000));
+    const c = $('#rest-clock'); if (c) c.textContent = Fmt.clock(remain);
+    const ring = $('#ring-p');
+    if (ring) { const C = 2 * Math.PI * 24; ring.setAttribute('stroke-dashoffset', C * (1 - (d.restTotal > 0 ? remain / d.restTotal : 0))); }
+  }
+}
+setInterval(tick, 500);
+
+// 休息結束提示：嗶聲（＋支援的手機會震動）
+let actx = null;
+function unlockAudio() {
+  try {
+    if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+    if (actx && actx.state === 'suspended') actx.resume();
+  } catch (e) { /* 不支援就算了 */ }
+}
+function beep() {
+  if (!actx) return;
+  try {
+    const t0 = actx.currentTime;
+    [0, 0.25, 0.5].forEach((dt, i) => {
+      const o = actx.createOscillator(); const g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = i === 2 ? 1320 : 880;
+      g.gain.setValueAtTime(0.0001, t0 + dt);
+      g.gain.exponentialRampToValueAtTime(0.35, t0 + dt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + 0.18);
+      o.connect(g).connect(actx.destination); o.start(t0 + dt); o.stop(t0 + dt + 0.2);
+    });
+  } catch (e) { /* ignore */ }
+}
+function restDone() {
+  if (S.settings.sound) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* ignore */ } }
+  toast('休息結束，準備下一組 💪');
+}
+
+// 訓練中保持螢幕不熄滅（支援的瀏覽器才有效）
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+
+function finishWorkout() {
+  const d = S.draft; if (!d) return;
+  const end = Date.now();
+  const prs = [];
+  for (const ex of d.exercises) {
+    const done = ex.sets.filter((s) => s.done);
+    if (!done.length) continue;
+    const best = done.reduce((a, b) => (+b.w > +a.w ? b : a));
+    if (!(+best.w > 0)) continue;
+    const bestKg = toKg(+best.w, d.unit);
+    const prior = bestWeight(ex.exId);
+    if (prior != null && bestKg > prior + 0.01) prs.push({ name: ex.name, kg: bestKg, reps: +best.r || 0 });
+  }
+  const session = {
+    id: uid(), title: d.title, parts: d.parts, routineName: d.routineName, dayId: d.dayId, start: d.start, end, feeling: null,
+    sets: d.exercises.flatMap((ex, ei) => ex.sets.map((s, si) => ({
+      exId: ex.exId, name: ex.name, order: ei, idx: si, kg: toKg(+s.w || 0, d.unit), reps: Math.max(0, Math.round(+s.r || 0)), done: s.done, note: ex.note
+    })))
+  };
+  S.sessions.unshift(session);
+  S.sessions.sort((a, b) => b.start - a.start);
+  // 輪替：練完自動換下一天
+  const r = S.routines.find((x) => x.id === d.routineId);
+  if (r) { const i = r.days.findIndex((x) => x.id === d.dayId); if (i >= 0) r.next = (i + 1) % Math.max(1, r.days.length); }
+  const t = getToday(); t.overrideDayId = null; t.forceTrain = false; t.swaps = {};
+  S.draft = null;
+  S.lastSummary = { id: session.id, prs };
+  save(); keepAwake(false);
+  go('summary/' + session.id);
+}
+
+// ============================================================
+// 畫面：完成摘要
+// ============================================================
+function vSummary(id) {
+  const s = S.sessions.find((x) => x.id === id);
+  if (!s) { go('today'); return null; }
+  const prs = S.lastSummary?.id === id ? S.lastSummary.prs : [];
+  let h = `<div style="padding-top:28px"><div style="font-size:44px">🏆</div><h1 class="h-xl">訓練完成！</h1>
+    <div class="sub">${esc(s.title)} · ${Fmt.monthDay(new Date(s.start))}</div></div>
+    <div class="stats mt16">
+      <div class="stat"><div class="k">訓練時間</div><div class="v">${Fmt.minutes(s.end - s.start)}</div></div>
+      <div class="stat"><div class="k">總訓練量</div><div class="v">${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div>
+      <div class="stat"><div class="k">完成組數</div><div class="v">${doneSets(s).length} / ${s.sets.length}</div></div></div>`;
+  if (prs.length) {
+    h += `<div class="card hl stack"><div class="kicker">🏅 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${wText(p.kg)} × ${p.reps} 下</div>`).join('')}</div>`;
+  }
+  h += `<div class="card p0 list">${groups(s).map((g) => `<div class="item"><span class="grow">${esc(g.name)}</span><span class="sub mono small">${bestText(g.sets)}</span></div>`).join('')}</div>`;
+  h += `<h2 class="h-s mt16">今天感覺如何？</h2><div class="chips mt8">${FEELINGS.map((f) =>
+    `<button class="chip" data-a="feeling" data-id="${s.id}" data-v="${f}" aria-pressed="${s.feeling === f}">${f}</button>`).join('')}</div>
+    <button class="btn mt16" data-a="go" data-to="today">儲存並回到首頁</button>`;
+  return h;
+}
+function bestText(sets) {
+  const done = sets.filter((r) => r.done);
+  if (!done.length) return '未完成';
+  const b = done.reduce((a, x) => (x.kg > a.kg || (x.kg === a.kg && x.reps > a.reps) ? x : a));
+  return `${wText(b.kg)} × ${b.reps}`;
+}
+
+// ============================================================
+// 畫面：菜單
+// ============================================================
+function vPlans() {
+  const mine = S.routines.find((r) => r.source === 'mine');
+  const auto = S.routines.find((r) => r.source === 'auto');
+  let h = topbar({ title: '', right: `<button class="navbtn" data-a="go" data-to="library">📚 動作庫</button>` });
+  h += `<h1 class="big-title">菜單</h1>`;
+  h += `<div class="seg" style="margin-bottom:14px">${[['mine', '我的課表'], ['auto', 'App 推薦']].map(([k, t]) =>
+    `<button data-a="plansSeg" data-v="${k}" aria-pressed="${ui.plansSeg === k}">${t}</button>`).join('')}</div>`;
+  if (ui.plansSeg === 'mine') {
+    h += mine ? routineSection(mine) : `<button class="btn" data-a="createMine">建立我的課表</button>`;
+  } else if (auto) {
+    h += routineSection(auto) + `<button class="btn secondary" data-a="regenAuto">✨ 依目前設定重新安排</button>
+      <p class="foot">推薦課表依「我的」分頁中的目標、天數、時間與器材產生。重新安排會覆蓋你對推薦課表的修改。</p>`;
+  } else {
+    h += `<button class="btn" data-a="autoPlan">幫我自動安排</button>`;
+  }
+  return h;
+}
+function routineSection(r) {
+  const nd = nextDay(r);
+  let h = `<div class="card stack"><div class="row between"><h2 class="h-s">${esc(r.name)}</h2>${r.active ? '<span class="badge">使用中</span>' : ''}</div>
+    <div class="foot">${esc(r.subtitle)}</div>
+    ${r.active ? '' : `<button class="btn" data-a="activate" data-id="${r.id}">改用這份課表</button>`}</div>`;
+  r.days.forEach((d, i) => {
+    const isNext = r.active && nd?.id === d.id && !d.weekdays.length;
+    h += `<button class="card ${isNext ? 'hl' : ''}" style="display:block;width:100%;text-align:left" data-a="go" data-to="day/${r.id}/${d.id}">
+      <div class="row between"><span class="small sub">DAY ${i + 1} · ${esc(weekdayText(d))}</span>${isNext ? '<span class="badge">下一次</span>' : ''}</div>
+      <div class="row mt8"><div class="grow"><div class="h-s">${esc(d.name)}</div><div class="foot">${esc(d.parts || '—')} · ${dayCountLine(d)} · 約 ${dayMinutes(d)} 分鐘</div>
+      ${d.items.length ? `<div class="small sub mt8">${esc(dayPreview(d))}</div>` : ''}</div><span class="chev">${ICON.chev}</span></div></button>`;
+  });
+  h += `<button class="btn secondary" data-a="addDay" data-id="${r.id}">＋ 新增一天菜單</button><div class="mt8"></div>`;
+  return h;
+}
+
+function vDayEditor(rid, did) {
+  const { r, d } = findDay(rid, did);
+  if (!d) { go('plans'); return null; }
+  let h = topbar({ left: backBtn('plans', '菜單'), title: esc(d.name || '菜單') });
+  h += `<div class="group-label">基本資料</div><div class="form-group">
+    <label class="fr"><span>名稱</span><input class="bare" value="${esc(d.name)}" placeholder="菜單名稱" data-in="dayName" data-rid="${rid}" data-did="${did}"></label>
+    <label class="fr"><span>部位</span><input class="bare" value="${esc(d.parts)}" placeholder="例如：胸・肩・三頭" data-in="dayParts" data-rid="${rid}" data-did="${did}"></label></div>`;
+  h += `<div class="group-label">排在星期幾</div><div class="form-group"><div class="wd-row">${WD.map((w, i) =>
+    `<button data-a="toggleWd" data-rid="${rid}" data-did="${did}" data-w="${i + 1}" aria-pressed="${d.weekdays.includes(i + 1)}">${w}</button>`).join('')}</div></div>
+    <div class="group-foot">不選代表依順序輪替；有選的話，當天就會練這份菜單。</div>`;
+  h += `<div class="group-label">動作（${d.items.length} 個・${daySets(d)} 組・約 ${dayMinutes(d)} 分鐘）</div><div class="card p0 list">`;
+  d.items.forEach((it, i) => {
+    const ex = exById(it.ex);
+    h += `<div class="item" style="padding-right:4px"><button class="grow" style="text-align:left" data-a="go" data-to="item/${rid}/${did}/${it.id}">
+      <div class="name">${esc(ex?.name || '（動作已刪除）')}</div><div class="meta">${planText(it)} · 休息 ${it.rest} 秒</div></button>
+      <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="-1" aria-label="往上移" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button>
+      <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="1" aria-label="往下移" ${i === d.items.length - 1 ? 'disabled style="opacity:.3"' : ''}>${ICON.down}</button></div>`;
+  });
+  h += `<button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-rid="${rid}" data-did="${did}">＋ 新增動作</button></div>`;
+  if (r.active && !d.weekdays.length && nextDay(r)?.id !== d.id) {
+    h += `<button class="btn secondary" data-a="setNext" data-rid="${rid}" data-did="${did}">設為下一次要練的菜單</button><div class="mt8"></div>`;
+  }
+  h += `<button class="btn secondary danger" data-a="deleteDay" data-rid="${rid}" data-did="${did}">刪除這天</button>`;
+  return h;
+}
+
+function vItemEditor(rid, did, iid) {
+  const { d } = findDay(rid, did);
+  const it = d?.items.find((x) => x.id === iid);
+  if (!it) { go(d ? `day/${rid}/${did}` : 'plans'); return null; }
+  const ex = exById(it.ex);
+  const st = (f, label, v, suffix = '') => `<div class="fr"><span class="grow">${label}</span><div class="stepper">
+    <button data-a="stepItem" data-f="${f}" data-d="-1" data-rid="${rid}" data-did="${did}" data-iid="${iid}" aria-label="減少">−</button>
+    <span class="v">${v}${suffix}</span>
+    <button data-a="stepItem" data-f="${f}" data-d="1" data-rid="${rid}" data-did="${did}" data-iid="${iid}" aria-label="增加">＋</button></div></div>`;
+  return topbar({ left: backBtn(`day/${rid}/${did}`, d.name || '菜單'), title: '設定動作' }) +
+    `<div class="group-label">動作</div><div class="form-group"><div class="fr"><div class="grow"><div class="h-s">${esc(ex?.name || '（動作已刪除）')}</div>
+      ${ex ? `<div class="small sub">${esc(tagLine(ex))}</div>` : ''}</div>
+      <button class="link" data-a="pickerOpen" data-mode="replace" data-rid="${rid}" data-did="${did}" data-iid="${iid}">更換</button></div></div>
+    <div class="group-label">組數與次數</div><div class="form-group">${st('sets', '組數', it.sets)}${st('min', '最少次數', it.min)}${st('max', '最多次數', it.max)}</div>
+    <div class="form-group">${st('rest', '組間休息', it.rest, ' 秒')}</div>
+    <div class="group-foot">上次每組都做到最多次數時，App 會建議下次加重。</div>
+    <button class="btn secondary danger mt16" data-a="deleteItem" data-rid="${rid}" data-did="${did}" data-iid="${iid}">從菜單移除這個動作</button>`;
+}
+
+// ---------- 挑動作（底部彈出） ----------
+function pickerHTML() {
+  const p = ui.picker;
+  const q = p.q.trim().toLowerCase();
+  const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b))
+    .filter((e) => (!p.part || e.part === p.part) && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
+  return list.map((e) => {
+    const on = p.sel.includes(e.id);
+    return `<button class="item" data-a="pickerTap" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span>
+      <div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${esc(tagLine(e))}</div></div>
+      ${p.mode === 'add' ? `<span class="check" style="${on ? 'background:var(--accent);color:var(--on-accent);border-color:transparent' : ''}">${on ? ICON.check : ''}</span>` : ''}</button>`;
+  }).join('') || '<div class="empty">找不到符合的動作</div>';
+}
+function openPicker() {
+  const p = ui.picker;
+  openSheet({
+    title: p.mode === 'add' ? '新增動作' : '選擇動作',
+    left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+    right: p.mode === 'add' ? `<button class="navbtn bold" data-a="pickerDone" id="picker-done">加入（${p.sel.length}）</button>` : '',
+    body: `<input class="input search" type="search" placeholder="搜尋動作（中文或英文）" value="${esc(p.q)}" data-in="pickerSearch">
+      <div class="chips scroll" style="margin:0 -16px 8px;padding:2px 16px 6px">${['全部', ...PARTS].map((x) =>
+        `<button class="chip" data-a="pickerPart" data-v="${x}" aria-pressed="${(p.part || '全部') === x}">${x}</button>`).join('')}</div>
+      <div class="card p0 list" id="picker-list">${pickerHTML()}</div>`
+  });
+}
+
+// ============================================================
+// 畫面：動作庫
+// ============================================================
+function libList() {
+  const f = ui.libFilter; const q = ui.libSearch.trim().toLowerCase();
+  const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b)).filter((e) =>
+    (f === '全部' || (f === '收藏' && isFav(e.id)) || (f === '自訂' && e.custom) || e.part === f)
+    && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
+  return `<div class="small sub" style="margin:0 4px 8px">${esc(f)} · 顯示 ${list.length} 個動作</div>
+    <div class="card p0 list">${list.map(exRow).join('') || '<div class="empty">沒有符合的動作</div>'}</div>`;
+}
+const exRow = (e) => `<div class="item"><span class="ex-icon">${exIcon(e)}</span>
+  <button class="grow" style="text-align:left" data-a="go" data-to="ex/${encodeURIComponent(e.id)}"><div class="name">${esc(e.name)}</div><div class="meta">${esc(e.en ? e.en + ' · ' : '')}${esc(tagLine(e))}</div></button>
+  <button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${esc(e.id)}" aria-label="${isFav(e.id) ? '取消收藏' : '收藏'}">${isFav(e.id) ? ICON.starFill : ICON.star}</button></div>`;
+
+function vLibrary() {
+  const filters = ['全部', '收藏', ...PARTS, '自訂'];
+  return topbar({ left: backBtn('plans', '菜單'), title: '動作庫', right: `<button class="navbtn" data-a="go" data-to="custom-new">＋ 自訂</button>` }) +
+    `<input class="input search" type="search" placeholder="搜尋動作（中文或英文）" value="${esc(ui.libSearch)}" data-in="libSearch">
+    <div class="chips scroll">${filters.map((f) => `<button class="chip" data-a="libFilter" data-v="${f}" aria-pressed="${ui.libFilter === f}">${f}</button>`).join('')}</div>
+    <div id="lib-list" class="mt8">${libList()}</div>`;
+}
+
+function exDetailBody(e) {
+  const best = bestWeight(e.id);
+  return `<div class="detail-hero">${exIcon(e)}</div>
+    <h1 class="h-xl">${esc(e.name)}</h1>${e.en ? `<div class="sub">${esc(e.en)}</div>` : ''}
+    <div class="chips mt12"><span class="badge">${esc(e.part)}</span><span class="badge">${esc(e.equipment)}</span>
+      ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}</div>
+    ${best != null ? `<div class="card row mt16"><span class="grow sub">個人最佳</span><b class="h-s">${wText(best)}</b></div>` : ''}
+    ${e.steps?.length ? `<h2 class="h-s mt16">動作步驟</h2><ul class="ol">${e.steps.map((s, i) => `<li><b>${i + 1}</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}
+    ${e.mistakes?.length ? `<h2 class="h-s mt16">常見錯誤</h2><ul class="ol">${e.mistakes.map((s) => `<li><b>•</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}`;
+}
+function vExercise(id) {
+  const e = exById(id);
+  if (!e) { go('library'); return null; }
+  return topbar({
+    left: backBtn('library', '動作庫'), title: '',
+    right: `<button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${esc(e.id)}" aria-label="收藏">${isFav(e.id) ? ICON.starFill : ICON.star}</button>`
+  }) + exDetailBody(e) + (e.custom ? `<button class="btn secondary danger mt16" data-a="deleteCustom" data-id="${esc(e.id)}">刪除這個自訂動作</button>` : '');
+}
+
+function vCustomForm() {
+  return topbar({ left: backBtn('library', '取消'), title: '自訂動作', right: `<button class="navbtn bold" data-a="saveCustom">儲存</button>` }) +
+    `<form id="custom-form" onsubmit="return false">
+    <label class="field"><span>中文名稱（必填）</span><input class="input" name="name" required></label>
+    <label class="field"><span>英文名稱（選填）</span><input class="input" name="en"></label>
+    <label class="field"><span>主要部位</span><select class="input" name="part">${PARTS.map((p) => `<option>${p}</option>`).join('')}</select></label>
+    <label class="field"><span>次要部位（例如：三頭）</span><input class="input" name="secondary"></label>
+    <label class="field"><span>器材</span><select class="input" name="equipment">${EQUIPS.map((p) => `<option ${p === '機械' ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+    <label class="field"><span>動作步驟（一行一個）</span><textarea class="input" name="steps"></textarea></label>
+    <label class="field"><span>常見錯誤（一行一個）</span><textarea class="input" name="mistakes"></textarea></label>
+    <button class="btn" data-a="saveCustom">儲存</button></form>`;
+}
+
+// ============================================================
+// 畫面：紀錄
+// ============================================================
+function vHistory() {
+  const now = new Date();
+  const inMonth = (d, m) => d.getFullYear() === m.getFullYear() && d.getMonth() === m.getMonth();
+  const m = ui.histMonth;
+  let h = `<h1 class="big-title" style="margin-top:14px">紀錄</h1>
+    <div class="sub" style="margin:-6px 0 12px">本月 ${S.sessions.filter((s) => inMonth(new Date(s.start), now)).length} 次・連續 ${streakWeeks()} 週</div>`;
+  // 月曆
+  const first = new Date(m.getFullYear(), m.getMonth(), 1);
+  const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  const offset = weekdayOf(first) - 1;
+  const trained = new Set(S.sessions.filter((s) => inMonth(new Date(s.start), m)).map((s) => new Date(s.start).getDate()));
+  h += `<div class="card"><div class="row between" style="margin-bottom:10px">
+    <button class="icon-btn" data-a="histMonth" data-d="-1" aria-label="上個月">${ICON.back}</button>
+    <b>${Fmt.month(m)}</b><button class="icon-btn" data-a="histMonth" data-d="1" aria-label="下個月" style="transform:scaleX(-1)">${ICON.back}</button></div>
+    <div class="cal-grid">${WD.map((w) => `<span class="h">${w}</span>`).join('')}${'<span></span>'.repeat(offset)}`;
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(m.getFullYear(), m.getMonth(), d);
+    const cls = [trained.has(d) && 'trained', sameDay(date, now) && 'today', ui.histSel && sameDay(ui.histSel, date) && 'sel'].filter(Boolean).join(' ');
+    h += `<button class="${cls}" data-a="histDay" data-t="${date.getTime()}">${d}</button>`;
+  }
+  h += `</div></div>`;
+  if (ui.histSel) {
+    const list = S.sessions.filter((s) => sameDay(s.start, ui.histSel));
+    h += `<div class="section-title"><h2>${Fmt.monthDay(ui.histSel)}</h2></div>`;
+    h += list.length ? list.map((s) => `<button class="card row" style="width:100%;text-align:left" data-a="go" data-to="session/${s.id}">
+      <div class="grow"><div class="h-s">${esc(s.title)}</div><div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div><span class="chev">${ICON.chev}</span></button>`).join('')
+      : `<div class="foot" style="margin-bottom:14px">這天沒有訓練。</div>`;
+  }
+  // 重量曲線
+  const trainedIds = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
+  const trainedEx = allExercises().filter((e) => trainedIds.has(e.id)).sort((a, b) => sortIndex(a) - sortIndex(b));
+  const ce = trainedEx.find((e) => e.id === ui.chartEx) || trainedEx[0];
+  if (ce) {
+    const pts = [...S.sessions].reverse().map((s) => {
+      const sets = s.sets.filter((r) => r.done && r.exId === ce.id);
+      if (!sets.length) return null;
+      return { t: s.start, kg: disp(Math.max(...sets.map((r) => r.kg))), vol: disp(sets.reduce((a, r) => a + r.kg * r.reps, 0)) };
+    }).filter(Boolean);
+    let trend = '';
+    if (pts.length > 1) {
+      const weeks = Math.max(1, Math.floor((pts[pts.length - 1].t - pts[0].t) / 604800000));
+      const diff = pts[pts.length - 1].kg - pts[0].kg;
+      trend = `<span class="small accent" style="font-weight:700">${diff >= 0 ? '+' : ''}${num(diff)} ${unit()} / ${weeks} 週</span>`;
+    }
+    const last = pts[pts.length - 1];
+    h += `<div class="section-title"><h2>重量曲線</h2>${trend}</div><div class="card">
+      <select class="input" data-ch="chartEx" style="margin-bottom:10px">${trainedEx.map((e) => `<option value="${esc(e.id)}" ${e.id === ce.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+      ${chartSVG(pts)}
+      <div class="foot mt8">最近一次：${Fmt.short(new Date(last.t))}　${num(last.kg)} ${unit()}・訓練量 ${Fmt.grouped(last.vol)} ${unit()}</div></div>`;
+  } else {
+    h += `<div class="card"><div class="h-s">還沒有紀錄</div><div class="foot mt8">完成第一次訓練後，這裡會顯示每個動作的重量曲線與個人最佳紀錄。</div></div>`;
+  }
+  // 個人最佳
+  const prs = prList();
+  if (prs.length) {
+    h += `<div class="section-title"><h2>個人最佳紀錄</h2>${prs.length > 5 ? `<button class="link" data-a="go" data-to="prs">全部</button>` : ''}</div>
+      <div class="card p0 list">${prs.slice(0, 5).map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${wText(p.kg)}</b></div>`).join('')}</div>`;
+  }
+  return h;
+}
+function prList() {
+  const ids = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
+  return [...ids].map((id) => ({ e: exById(id), kg: bestWeight(id) })).filter((p) => p.e && p.kg != null).sort((a, b) => b.kg - a.kg);
+}
+function vPRList() {
+  return topbar({ left: backBtn('history', '紀錄'), title: '個人最佳紀錄' }) +
+    `<div class="card p0 list">${prList().map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${wText(p.kg)}</b></div>`).join('')}</div>`;
+}
+function chartSVG(pts) {
+  const W = 320, H = 170, L = 36, R = 10, T = 12, B = 24;
+  if (pts.length === 1) pts = [pts[0], { ...pts[0], t: pts[0].t + 1 }];
+  const ys = pts.map((p) => p.kg); let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1) { lo -= 2.5; hi += 2.5; }
+  const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi += pad;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = (t) => L + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(Math.round(v * 2) / 2)}</text>`; }).join('');
+  const line = pts.map((p) => `${x(p.t).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="重量變化圖">${grid}
+    <polyline class="ln" points="${line}"/>${pts.map((p) => `<circle class="pt" cx="${x(p.t)}" cy="${y(p.kg)}" r="3.5"/>`).join('')}
+    <text class="lbl" x="${L}" y="${H - 6}">${Fmt.short(new Date(t0))}</text><text class="lbl" x="${W - R}" y="${H - 6}" text-anchor="end">${Fmt.short(new Date(t1))}</text></svg>`;
+}
+
+function vSession(id) {
+  const s = S.sessions.find((x) => x.id === id);
+  if (!s) { go('history'); return null; }
+  let h = topbar({ left: backBtn('history', '紀錄'), title: esc(s.title) });
+  h += `<div class="form-group">${[
+    ['日期', Fmt.dayHeader(new Date(s.start))], ['訓練時間', Fmt.minutes(s.end - s.start)],
+    ['總訓練量', `${Fmt.grouped(disp(volumeKg(s)))} ${unit()}`], ['完成組數', `${doneSets(s).length} / ${s.sets.length}`],
+    ...(s.feeling ? [['感覺', s.feeling]] : [])
+  ].map(([k, v]) => `<div class="fr"><span class="grow sub">${k}</span><span>${esc(v)}</span></div>`).join('')}</div>`;
+  for (const g of groups(s)) {
+    h += `<div class="group-label">${esc(g.name)}</div><div class="form-group">${g.sets.map((r) =>
+      `<div class="fr"><span class="grow sub">第 ${r.idx + 1} 組</span><span class="mono">${wText(r.kg)} × ${r.reps}</span><span style="width:22px;text-align:center" class="${r.done ? 'accent' : 'sub'}">${r.done ? '●' : '○'}</span></div>`).join('')}
+      ${g.sets[0]?.note ? `<div class="fr foot">備註：${esc(g.sets[0].note)}</div>` : ''}</div>`;
+  }
+  h += `<button class="btn secondary danger mt16" data-a="deleteSession" data-id="${s.id}">刪除這筆紀錄</button>`;
+  return h;
+}
+
+// ============================================================
+// 畫面：我的（設定）
+// ============================================================
+function vMe() {
+  const st = S.settings;
+  const sw = (k, label) => `<label class="fr"><span class="grow">${label}</span><span class="switch"><input type="checkbox" data-ch="setting" data-k="${k}" ${st[k] ? 'checked' : ''}><span></span></span></label>`;
+  return `<h1 class="big-title" style="margin-top:14px">我的</h1>
+    <button class="card row" style="width:100%;text-align:left" data-a="editProfile">
+      <span class="ex-icon" style="background:var(--accent);border-radius:50%;width:48px;height:48px;font-size:24px">🏋️</span>
+      <div class="grow"><div class="h-s">目標：${GOALS[st.goal][0]}</div><div class="foot">每週 ${st.days} 天・每次 ${st.minutes} 分鐘・${ACCESS[st.equipment][0]}・${LEVELS[st.level][1]}</div></div>
+      <span class="chev">${ICON.chev}</span></button>
+    <div class="group-label">外觀</div><div class="form-group" style="padding:10px 12px"><div class="seg">${Object.entries(APPEARANCE).map(([k, t]) =>
+      `<button data-a="setAppearance" data-v="${k}" aria-pressed="${st.appearance === k}">${t}</button>`).join('')}</div></div>
+    <div class="group-label">訓練</div><div class="form-group">
+      <div class="fr"><span class="grow">重量單位</span><div class="seg" style="width:120px">${['kg', 'lb'].map((u) => `<button data-a="setUnit" data-v="${u}" aria-pressed="${st.unit === u}">${u}</button>`).join('')}</div></div>
+      <div class="fr"><span class="grow">預設組間休息</span><div class="stepper"><button data-a="stepRest" data-d="-15" aria-label="減少">−</button><span class="v">${st.defaultRest} 秒</span><button data-a="stepRest" data-d="15" aria-label="增加">＋</button></div></div>
+      ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
+    <div class="group-label">其他</div><div class="form-group">
+      <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
+      <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
+      <button class="fr" data-a="exportBackup"><span class="grow">備份全部資料（下載檔案）</span></button>
+      <label class="fr" style="cursor:pointer"><span class="grow">從備份還原</span><input type="file" accept="application/json,.json" data-ch="importBackup" style="display:none"></label>
+      <button class="fr" data-a="installHelp"><span class="grow">如何加到 iPhone 主畫面</span><span class="chev">${ICON.chev}</span></button></div>
+    <div class="group-label">關於</div><div class="form-group">
+      <div class="fr"><span class="grow">版本</span><span class="sub">${APP_VERSION}</span></div>
+      <button class="fr danger" style="color:var(--danger)" data-a="resetAll"><span class="grow">清除所有資料</span></button></div>
+    <div class="group-foot">所有資料只存在這支手機的瀏覽器裡，不需要註冊帳號。換手機或清除 Safari 資料前，記得先「備份全部資料」。</div>`;
+}
+
+// ============================================================
+// 畫面：新手引導（3 步）
+// ============================================================
+function vOnboarding(mode) {
+  const edit = mode === 'edit';
+  if (!ui.ob) {
+    const st = S.settings;
+    ui.ob = { step: 0, goal: st.goal, level: st.level, days: st.days, minutes: [30, 45, 60].includes(st.minutes) ? st.minutes : 60, equipment: st.equipment, useMine: edit ? activeRoutine()?.source !== 'auto' : true };
+  }
+  const o = ui.ob;
+  const opt = (field, val, title, desc) => `<button class="option" data-a="ob" data-f="${field}" data-v="${val}" aria-pressed="${String(o[field]) === String(val)}"><div class="t">${title}</div>${desc ? `<div class="d">${desc}</div>` : ''}</button>`;
+  let body = '';
+  if (o.step === 0) {
+    body = `<h1 class="h-xl">先告訴我們<br>你想練成什麼樣子</h1><p class="sub">我們會依你的回答安排課表，之後可在「我的」修改。</p>
+      <h2 class="h-s mt16">目標</h2><div class="grid2 mt8">${Object.entries(GOALS).map(([k, [t, d]]) => opt('goal', k, t, d)).join('')}</div>
+      <h2 class="h-s mt16">每週可以練幾天</h2><div class="chips fill mt8">${[2, 3, 4, 5, 6].map((d) => `<button class="chip" data-a="ob" data-f="days" data-v="${d}" aria-pressed="${o.days === d}">${d}</button>`).join('')}</div>
+      <h2 class="h-s mt16">每次大約多久</h2><div class="chips mt8">${[30, 45, 60].map((m) => `<button class="chip" data-a="ob" data-f="minutes" data-v="${m}" aria-pressed="${o.minutes === m}">${m} 分鐘</button>`).join('')}</div>`;
+  } else if (o.step === 1) {
+    body = `<h1 class="h-xl">你的經驗與器材</h1>
+      <h2 class="h-s mt16">經驗等級</h2><div class="options mt8">${Object.entries(LEVELS).map(([k, [t]]) => opt('level', k, t)).join('')}</div>
+      <h2 class="h-s mt16">可用器材</h2><div class="options mt8">${Object.entries(ACCESS).map(([k, [t, d]]) => opt('equipment', k, t, d)).join('')}</div>`;
+  } else {
+    body = `<h1 class="h-xl">今天練什麼，<br>要照哪份課表？</h1><p class="sub">兩份都會保留，之後可在「菜單」分頁切換。</p>
+      <div class="options mt16">${opt('useMine', 'true', '我的課表（一週 4 練）', '推日、拉日、腿日、上半身，依順序輪替')}
+      ${opt('useMine', 'false', 'App 自動安排', `依你剛剛選的目標、${o.days} 天、${o.minutes} 分鐘、${ACCESS[o.equipment][0]}產生`)}</div>`;
+  }
+  const left = o.step > 0 ? `<button class="navbtn" data-a="obStep" data-d="-1">${ICON.back}<span>上一步</span></button>` : edit ? `<button class="navbtn" data-a="obCancel">取消</button>` : '';
+  return topbar({ left, right: `<span class="sub small" style="font-weight:700">${o.step + 1} / 3</span>` }) + body +
+    `<div class="mt16" style="padding-top:8px"><button class="btn" data-a="${o.step < 2 ? 'obStep' : 'obFinish'}" data-d="1" data-edit="${edit}">${o.step < 2 ? '下一步' : edit ? '儲存' : '開始使用'}</button>
+    ${o.step === 0 && !edit ? `<button class="link" style="width:100%;justify-content:center" data-a="obQuick">我有自己的課表，直接使用</button>` : ''}</div>`;
+}
+function finishOnboarding(edit) {
+  const o = ui.ob;
+  Object.assign(S.settings, { goal: o.goal, level: o.level, days: o.days, minutes: o.minutes, equipment: o.equipment });
+  regenerateAuto();
+  const target = o.useMine ? S.routines.find((r) => r.source === 'mine' && r.days.length) : S.routines.find((r) => r.source === 'auto');
+  if (target) S.routines.forEach((r) => { r.active = r.id === target.id; });
+  S.settings.onboarded = true;
+  ui.ob = null;
+  save();
+  go(edit ? 'me' : 'today');
+}
+
+// ============================================================
+// 底部彈出、確認、提示
+// ============================================================
+function openSheet({ title = '', left = '', right = '', body = '' }) {
+  $('#sheet-root').innerHTML = `<div class="backdrop" data-a="closeSheet"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-head"><div class="side">${left}</div><div class="title">${title}</div><div class="side right">${right}</div></div>
+    <div class="sheet-body">${body}</div></div>`;
+  document.body.style.overflow = 'hidden';
+}
+function closeSheet() { $('#sheet-root').innerHTML = ''; document.body.style.overflow = ''; ui.picker = null; ui.confirm = null; }
+
+/** 底部動作選單；buttons: [{label, danger, run}] */
+function actionSheet(message, buttons) {
+  ui.confirm = buttons;
+  $('#sheet-root').innerHTML = `<div class="backdrop" data-a="closeSheet"></div>
+    <div class="sheet action-sheet" role="dialog" aria-modal="true">${message ? `<div class="msg">${esc(message)}</div>` : ''}
+    ${buttons.map((b, i) => `<button class="btn ${b.primary ? '' : 'secondary'} ${b.danger ? 'danger' : ''}" data-a="confirmRun" data-i="${i}">${esc(b.label)}</button>`).join('')}
+    <button class="btn secondary" data-a="closeSheet" style="margin-top:12px">取消</button></div>`;
+  document.body.style.overflow = 'hidden';
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+function applyTheme() {
+  const a = S.settings.appearance;
+  if (a === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = a;
+  const dark = a === 'dark' || (a === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  $('#theme-color').setAttribute('content', dark ? '#0E0F12' : '#F4F5F7');
+}
+
+// 分享或下載檔案（iPhone 上會跳出分享選單，可存到「檔案」或傳給自己）
+async function shareFile(name, text, type) {
+  const blob = new Blob([text], { type });
+  try {
+    const file = new File([blob], name, { type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+function csvText() {
+  const escCsv = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const p = (n) => String(n).padStart(2, '0');
+  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註'];
+  for (const s of [...S.sessions].reverse()) {
+    const d = new Date(s.start);
+    const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    for (const r of [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx)) {
+      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || ''].map(escCsv).join(','));
+    }
+  }
+  return '\uFEFF' + lines.join('\n');
+}
+
+// ============================================================
+// 動作（按鈕）
+// ============================================================
+const A = {
+  go: (d) => go(d.to),
+  closeSheet,
+  confirmRun(d) { const b = ui.confirm?.[+d.i]; closeSheet(); b?.run(); },
+  hideTip() { S.settings.hideInstallTip = true; save(); render(); },
+
+  // 今日
+  todayMenu() {
+    const res = resolveToday(); const t = getToday(); const btns = [];
+    const r = activeRoutine();
+    if (r) btns.push({ label: '改練別的部位', run: A.dayPicker });
+    if (res.type === 'train') btns.push({ label: '跳過今天', run: () => { Object.assign(t, { skipped: true, overrideDayId: null, forceTrain: false }); save(); render(); } });
+    if (Object.keys(t.swaps).length || t.overrideDayId || t.skipped || t.forceTrain) {
+      btns.push({ label: '還原今天的調整', danger: true, run: () => { S.today = null; save(); render(); } });
+    }
+    actionSheet('今日選項', btns);
+  },
+  dayPicker() {
+    const r = activeRoutine(); if (!r) return;
+    openSheet({
+      title: '改練別的部位', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+      body: `<div class="card p0 list">${r.days.map((d) => `<button class="item" data-a="pickDay" data-id="${d.id}"><div class="grow"><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.parts)} · ${dayCountLine(d)}</div></div></button>`).join('')}</div>`
+    });
+  },
+  pickDay(d) { Object.assign(getToday(), { overrideDayId: d.id, skipped: false, forceTrain: true, swaps: {} }); save(); closeSheet(); render(); },
+  forceTrain() { Object.assign(getToday(), { skipped: false, forceTrain: true }); save(); render(); },
+  autoPlan() { regenerateAuto(); save(); render(); toast('已依你的設定安排課表'); },
+  exSheet(d) {
+    const e = exById(d.id); if (!e) return;
+    openSheet({ title: '', right: `<button class="navbtn bold" data-a="closeSheet">關閉</button>`, body: exDetailBody(e) });
+  },
+  swapSheet(d) {
+    const res = resolveToday(); if (res.type !== 'train') return;
+    const t = getToday();
+    const it = res.day.items.find((x) => x.id === d.item); if (!it) return;
+    const cur = exById(t.swaps[it.id] || it.ex);
+    const excluded = new Set(res.day.items.map((x) => t.swaps[x.id] || x.ex));
+    let opts = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b));
+    if (cur) {
+      const same = opts.filter((e) => e.part === cur.part && !excluded.has(e.id));
+      const slot = same.filter((e) => slotOf(e) === slotOf(cur));
+      opts = [...slot, ...same.filter((e) => !slot.includes(e))];
+    }
+    openSheet({
+      title: '換一個動作', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+      body: `${cur ? `<div class="group-label" style="margin-top:0">目前</div><div class="card">${esc(cur.name)}</div>` : ''}
+        <div class="group-label">同部位替代動作</div><div class="card p0 list">${opts.map((e) =>
+          `<button class="item" data-a="doSwap" data-item="${it.id}" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span><div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${esc(tagLine(e))}</div></div></button>`).join('')}</div>`
+    });
+  },
+  doSwap(d) { getToday().swaps[d.item] = d.id; save(); closeSheet(); render(); },
+  startWorkout(d) {
+    unlockAudio();
+    const res = resolveToday();
+    const day = res.type === 'train' && res.day.id === d.day ? res.day : null;
+    if (!day) return;
+    const go2 = () => { S.draft = makeDraft(day, res.routine); save(); keepAwake(true); go('workout'); };
+    if (S.draft) actionSheet('已經有一個進行中的訓練，要放棄它重新開始嗎？', [{ label: '繼續原本的訓練', primary: true, run: () => go('workout') }, { label: '放棄並重新開始', danger: true, run: go2 }]);
+    else go2();
+  },
+
+  // 訓練中
+  exerciseList() {
+    const d = S.draft;
+    openSheet({
+      title: '動作清單', left: `<button class="navbtn" data-a="closeSheet">關閉</button>`,
+      body: `<div class="card p0 list">${d.exercises.map((e, i) => `<button class="item" data-a="goEx" data-i="${i}"><span class="num-dot">${exComplete(e) ? '✓' : i + 1}</span>
+        <div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${e.sets.filter((s) => s.done).length} / ${e.sets.length} 組</div></div></button>`).join('')}</div>`
+    });
+  },
+  goEx(d) { closeSheet(); document.activeElement?.blur?.(); S.draft.cur = +d.i; save(); render(); },
+  toggleSet(d) {
+    unlockAudio();
+    const dr = S.draft; const idx = clamp(dr.cur, 0, dr.exercises.length - 1); const ex = dr.exercises[idx];
+    const s = ex.sets[+d.j];
+    // 非徒手動作重量為 0 時，先確認，避免誤存 0 kg 污染紀錄
+    if (!d.force && !s.done && !(+s.w > 0) && exById(ex.exId)?.equipment !== '自體重') {
+      actionSheet(`第 ${+d.j + 1} 組的重量是 0 ${dr.unit}，要照這樣完成嗎？`, [
+        { label: '回去輸入重量', primary: true, run: () => $(`.set-row input[data-in="setW"][data-j="${d.j}"]`)?.focus() },
+        { label: '0 也要完成', run: () => A.toggleSet({ ...d, force: 1 }) }
+      ]);
+      return;
+    }
+    s.done = !s.done;
+    if (s.done) {
+      const sec = ex.rest > 0 ? ex.rest : S.settings.defaultRest;
+      dr.restTotal = sec; dr.restEnd = Date.now() + sec * 1000;
+      if (exComplete(ex) && idx + 1 < dr.exercises.length) {
+        save(); render();
+        setTimeout(() => { if (S.draft === dr && dr.cur === idx) { dr.cur = idx + 1; save(); render(); } }, 600);
+        return;
+      }
+    } else { dr.restEnd = null; }
+    save(); render();
+  },
+  addSet() {
+    const ex = S.draft.exercises[S.draft.cur]; const base = ex.sets[ex.sets.length - 1];
+    ex.sets.push({ w: base?.w ?? 0, r: base?.r ?? ex.min, done: false, last: '—' }); save(); render();
+  },
+  removeSet() { const ex = S.draft.exercises[S.draft.cur]; if (ex.sets.length > 1) { ex.sets.pop(); save(); render(); } },
+  noteSheet() {
+    const ex = S.draft.exercises[S.draft.cur];
+    openSheet({
+      title: '備註', left: `<button class="navbtn" data-a="closeSheet">取消</button>`, right: `<button class="navbtn bold" data-a="saveNote">完成</button>`,
+      body: `<textarea class="input" id="note-input" placeholder="例如：握距加寬、肩膀有點緊">${esc(ex.note)}</textarea>`
+    });
+    setTimeout(() => $('#note-input')?.focus(), 250);
+  },
+  saveNote() { S.draft.exercises[S.draft.cur].note = $('#note-input').value.trim(); save(); closeSheet(); render(); },
+  restAdj(d) {
+    const dr = S.draft; if (!dr.restEnd) return;
+    const end = dr.restEnd + (+d.d) * 1000;
+    if (end <= Date.now()) { dr.restEnd = null; } else { dr.restEnd = end; dr.restTotal = Math.max(1, dr.restTotal + (+d.d)); }
+    save(); $('#rest-slot').innerHTML = restCard();
+  },
+  restStop() { S.draft.restEnd = null; save(); $('#rest-slot').innerHTML = ''; },
+  workoutExit() {
+    actionSheet('要離開訓練畫面嗎？', [
+      { label: '先回首頁（訓練會保留）', primary: true, run: () => go('today') },
+      { label: '放棄這次訓練', danger: true, run: A.discardWorkout }
+    ]);
+  },
+  discardWorkout() {
+    actionSheet('放棄這次訓練？紀錄不會儲存。', [{ label: '放棄', danger: true, run: () => { S.draft = null; save(); keepAwake(false); go('today'); } }]);
+  },
+  workoutFinish() {
+    document.activeElement?.blur?.();
+    const dr = S.draft; const done = draftDone(dr), total = draftTotal(dr);
+    if (done === 0) A.discardWorkout();
+    else if (done < total) actionSheet(`還有 ${total - done} 組沒有打勾，要結束訓練嗎？`, [{ label: '結束並儲存', primary: true, run: finishWorkout }]);
+    else finishWorkout();
+  },
+  feeling(d) { const s = S.sessions.find((x) => x.id === d.id); if (s) { s.feeling = s.feeling === d.v ? null : d.v; save(); render(); } },
+
+  // 菜單
+  plansSeg(d) { ui.plansSeg = d.v; render(); },
+  activate(d) { S.routines.forEach((r) => { r.active = r.id === d.id; }); save(); render(); toast('已切換課表'); },
+  regenAuto() {
+    actionSheet('依目前設定重新安排？你對推薦課表的修改會被覆蓋。', [{ label: '重新安排', primary: true, run: () => { regenerateAuto(); save(); render(); toast('已重新安排'); } }]);
+  },
+  createMine() {
+    const r = { id: uid(), name: '我的課表', subtitle: '依順序輪替，練完自動換下一天', source: 'mine', active: false, next: 0, created: Date.now(), days: [] };
+    S.routines.push(r); A.addDay({ id: r.id });
+  },
+  addDay(d) {
+    const r = S.routines.find((x) => x.id === d.id);
+    const day = { id: uid(), name: '新菜單', parts: '', weekdays: [], items: [] };
+    r.days.push(day); save(); go(`day/${r.id}/${day.id}`);
+  },
+  toggleWd(d) {
+    const { d: day } = findDay(d.rid, d.did); const w = +d.w;
+    day.weekdays = day.weekdays.includes(w) ? day.weekdays.filter((x) => x !== w) : [...day.weekdays, w].sort();
+    save(); render();
+  },
+  moveItem(d) {
+    const { d: day } = findDay(d.rid, d.did); const i = +d.i, j = i + (+d.d);
+    if (j < 0 || j >= day.items.length) return;
+    [day.items[i], day.items[j]] = [day.items[j], day.items[i]]; save(); render();
+  },
+  setNext(d) { const { r, d: day } = findDay(d.rid, d.did); r.next = r.days.indexOf(day); save(); render(); toast('已設為下一次'); },
+  deleteDay(d) {
+    const { r, d: day } = findDay(d.rid, d.did);
+    actionSheet(`刪除「${day.name}」？`, [{
+      label: '刪除', danger: true, run: () => {
+        r.days = r.days.filter((x) => x.id !== day.id);
+        if (r.next >= r.days.length) r.next = 0;
+        save(); go('plans');
+      }
+    }]);
+  },
+  stepItem(d) {
+    const { d: day } = findDay(d.rid, d.did); const it = day.items.find((x) => x.id === d.iid); const delta = +d.d;
+    if (d.f === 'sets') it.sets = clamp(it.sets + delta, 1, 10);
+    if (d.f === 'min') { it.min = clamp(it.min + delta, 1, 50); if (it.max < it.min) it.max = it.min; }
+    if (d.f === 'max') { it.max = clamp(it.max + delta, 1, 50); if (it.min > it.max) it.min = it.max; }
+    if (d.f === 'rest') it.rest = clamp(it.rest + delta * 15, 30, 180);
+    save(); render();
+  },
+  deleteItem(d) {
+    const { d: day } = findDay(d.rid, d.did);
+    day.items = day.items.filter((x) => x.id !== d.iid); save(); go(`day/${d.rid}/${d.did}`);
+  },
+  pickerOpen(d) { ui.picker = { mode: d.mode, rid: d.rid, did: d.did, iid: d.iid, sel: [], part: null, q: '' }; openPicker(); },
+  pickerPart(d) {
+    ui.picker.part = d.v === '全部' ? null : d.v;
+    document.querySelectorAll('[data-a="pickerPart"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
+    $('#picker-list').innerHTML = pickerHTML();
+  },
+  pickerTap(d) {
+    const p = ui.picker; const { d: day } = findDay(p.rid, p.did);
+    if (p.mode === 'replace') {
+      const it = day.items.find((x) => x.id === p.iid); if (it) it.ex = d.id;
+      save(); closeSheet(); render(); return;
+    }
+    p.sel = p.sel.includes(d.id) ? p.sel.filter((x) => x !== d.id) : [...p.sel, d.id];
+    $('#picker-list').innerHTML = pickerHTML();
+    $('#picker-done').textContent = `加入（${p.sel.length}）`;
+  },
+  pickerDone() {
+    const p = ui.picker; const { d: day } = findDay(p.rid, p.did);
+    for (const id of p.sel) day.items.push({ id: uid(), ex: id, sets: 3, min: 8, max: 12, rest: S.settings.defaultRest });
+    save(); closeSheet(); render(); if (p.sel.length) toast(`已加入 ${p.sel.length} 個動作`);
+  },
+
+  // 動作庫
+  libFilter(d) { ui.libFilter = d.v; render(); },
+  fav(d) {
+    S.favs = isFav(d.id) ? S.favs.filter((x) => x !== d.id) : [...S.favs, d.id]; save();
+    if (route().name === 'library') $('#lib-list').innerHTML = libList(); else render();
+  },
+  saveCustom() {
+    const f = $('#custom-form'); const v = (n) => f.elements[n].value.trim();
+    if (!v('name')) { toast('請填中文名稱'); f.elements.name.focus(); return; }
+    const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
+    const e = { id: 'custom-' + uid(), key: '', name: v('name'), en: v('en'), part: v('part'), secondary: v('secondary'), equipment: v('equipment'), steps: lines(v('steps')), mistakes: lines(v('mistakes')), custom: true, created: Date.now() };
+    e.key = e.id;
+    S.custom.push(e); save(); ui.libFilter = '自訂'; ui.libSearch = ''; go('library'); toast('已新增自訂動作');
+  },
+  deleteCustom(d) {
+    const e = exById(d.id);
+    actionSheet(`刪除「${e.name}」？菜單中用到它的地方會一起移除，過去紀錄會保留名稱。`, [{
+      label: '刪除', danger: true, run: () => {
+        S.custom = S.custom.filter((x) => x.id !== d.id);
+        S.favs = S.favs.filter((x) => x !== d.id);
+        S.routines.forEach((r) => r.days.forEach((day) => { day.items = day.items.filter((it) => it.ex !== d.id); }));
+        save(); go('library');
+      }
+    }]);
+  },
+  customList() { ui.libFilter = '自訂'; ui.libSearch = ''; go('library'); },
+
+  // 紀錄
+  histMonth(d) { const m = ui.histMonth; ui.histMonth = new Date(m.getFullYear(), m.getMonth() + (+d.d), 1); ui.histSel = null; render(); },
+  histDay(d) { const t = new Date(+d.t); ui.histSel = ui.histSel && sameDay(ui.histSel, t) ? null : t; render(); },
+  deleteSession(d) {
+    actionSheet('刪除這筆訓練紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.sessions = S.sessions.filter((s) => s.id !== d.id); save(); go('history'); } }]);
+  },
+
+  // 我的
+  editProfile() { ui.ob = null; go('onboarding/edit'); },
+  setAppearance(d) { S.settings.appearance = d.v; save(); applyTheme(); render(); },
+  setUnit(d) { S.settings.unit = d.v; save(); render(); },
+  stepRest(d) { S.settings.defaultRest = clamp(S.settings.defaultRest + (+d.d), 30, 180); save(); render(); },
+  exportCSV() {
+    if (!S.sessions.length) { toast('還沒有訓練紀錄'); return; }
+    shareFile('今天練什麼-訓練紀錄.csv', csvText(), 'text/csv');
+  },
+  exportBackup() {
+    const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+    shareFile(`今天練什麼-備份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, JSON.stringify({ app: 'todayWorkout', exported: d.toISOString(), data: S }), 'application/json');
+  },
+  installHelp() {
+    openSheet({
+      title: '加到 iPhone 主畫面', right: `<button class="navbtn bold" data-a="closeSheet">好</button>`,
+      body: `<ol style="padding-left:20px;line-height:1.8"><li>用 <b>Safari</b> 打開這個網址（其他瀏覽器在 iOS 16.4 以上也可以）。</li>
+        <li>點下方工具列的 ${ICON.share}「分享」。</li><li>往下滑，點「<b>加入主畫面</b>」→「新增」。</li>
+        <li>之後從主畫面的「今天練什麼」圖示打開，就會是全螢幕、可離線使用。</li></ol>
+        <p class="foot">提醒：從主畫面打開的 App 和 Safari 分頁的資料是分開的。請在主畫面版本裡開始記錄。</p>`
+    });
+  },
+  resetAll() {
+    actionSheet('清除所有資料？課表、紀錄、自訂動作都會刪除，無法復原。建議先備份。', [{
+      label: '全部清除', danger: true, run: () => { localStorage.removeItem(STORE_KEY); location.hash = ''; location.reload(); }
+    }]);
+  },
+
+  // 新手引導
+  ob(d) {
+    const o = ui.ob; const v = d.v;
+    o[d.f] = d.f === 'days' || d.f === 'minutes' ? +v : d.f === 'useMine' ? v === 'true' : v;
+    render();
+  },
+  obStep(d) { ui.ob.step = clamp(ui.ob.step + (+d.d), 0, 2); render(); },
+  obCancel() { ui.ob = null; go('me'); },
+  obFinish(d) { finishOnboarding(d.edit === 'true'); },
+  obQuick() { ui.ob.useMine = true; finishOnboarding(false); }
+};
+
+// 輸入框（不重畫整頁，避免鍵盤收起）
+const IN = {
+  setW(v, d) {
+    const sets = S.draft.exercises[S.draft.cur].sets; const j = +d.j; const s = sets[j];
+    const n = parseFloat(v.replace(',', '.')); const old = s.w; s.w = isNaN(n) ? 0 : n;
+    // 後面「還沒完成、且還是舊值」的組，自動沿用這一組的重量
+    sets.forEach((t, k) => {
+      if (k > j && !t.done && +t.w === +old) {
+        t.w = s.w;
+        const el = document.querySelector(`.set-row input[data-in="setW"][data-j="${k}"]`);
+        if (el) el.value = s.w ? num(s.w) : '';
+      }
+    });
+    save();
+  },
+  setR(v, d) { const s = S.draft.exercises[S.draft.cur].sets[+d.j]; const n = parseInt(v, 10); s.r = isNaN(n) ? 0 : n; save(); },
+  dayName(v, d) { findDay(d.rid, d.did).d.name = v; save(); },
+  dayParts(v, d) { findDay(d.rid, d.did).d.parts = v; save(); },
+  libSearch(v) { ui.libSearch = v; $('#lib-list').innerHTML = libList(); },
+  pickerSearch(v) { ui.picker.q = v; $('#picker-list').innerHTML = pickerHTML(); }
+};
+const CH = {
+  setting(el, d) { S.settings[d.k] = el.checked; save(); if (d.k === 'sound' && el.checked) { unlockAudio(); beep(); } },
+  chartEx(el) { ui.chartEx = el.value; render(); },
+  importBackup(el) {
+    const file = el.files?.[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(reader.result); const data = obj.data || obj;
+        if (!data.settings || !Array.isArray(data.routines) || !Array.isArray(data.sessions)) throw new Error('格式不對');
+        actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄）。`, [{
+          label: '還原', danger: true, run: () => {
+            const dd = defaults(); S = { ...dd, ...data, settings: { ...dd.settings, ...data.settings } };
+            save(); applyTheme(); go('today'); render(); toast('已還原備份');
+          }
+        }]);
+      } catch (e) { toast('無法讀取這個檔案：' + e.message); }
+      el.value = '';
+    };
+    reader.readAsText(file);
+  }
+};
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-a]');
+  if (!el || el.disabled) return;
+  const fn = A[el.dataset.a];
+  if (fn) { e.preventDefault(); fn(el.dataset, el, e); }
+});
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-in]');
+  if (el) IN[el.dataset.in]?.(el.value, el.dataset, el);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-ch]');
+  if (el) CH[el.dataset.ch]?.(el, el.dataset);
+});
+// 在數字輸入框按「完成」收起鍵盤
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.set-row input, .bare')) e.target.blur(); });
+// 點進輸入框時全選，方便直接改數字
+document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row input')) setTimeout(() => e.target.select(), 0); });
+
+window.addEventListener('hashchange', () => { closeSheet(); render(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (S.draft && route().name === 'workout') keepAwake(true);
+    if (S.today && S.today.dayKey !== dayKey() && route().name === 'today') render(); // 過了午夜
+  }
+});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+
+// ============================================================
+// 啟動
+// ============================================================
+S = loadState();
+if (!S) { S = defaults(); seed(); save(); }
+applyTheme();
+render();
+if (S.draft && route().name === 'workout') keepAwake(true);
+
+// 請瀏覽器不要自動清掉資料
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
+}
