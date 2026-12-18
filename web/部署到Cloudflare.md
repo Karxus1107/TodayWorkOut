@@ -2,17 +2,21 @@
 
 不需要 Mac，也不需要寫程式。用 Windows 電腦最順手（手機也能做，見最後）。費用：Cloudflare Pages 免費方案就夠用。
 
-## 一、上傳網站（約 5 分鐘，只要做一次）
+## 一、接上 GitHub 自動部署（約 5 分鐘，只要做一次）
 
-1. 下載 `今天練什麼-web.zip`。可以直接上傳 zip；想拖資料夾的話，先解壓縮到一個新資料夾（裡面直接就是 `index.html`、`app.js`、`icons` 等檔案）。
-2. 打開 <https://dash.cloudflare.com>，註冊或登入（免費帳號即可）。
-3. 左側選單點「**Workers & Pages**」→ 右上「**Create**」（建立）。
-4. 切到「**Pages**」分頁 → 選「**Upload assets**／**Use direct upload**」（直接上傳，不要選連接 Git）。
-5. Project name（專案名稱）填英文小寫，例如 `todayworkout`，按「Create project」。
-6. 把 **zip 檔**（或解壓後的資料夾）**拖進上傳區**，等上傳完按「**Deploy site**」。
-7. 完成後會給你一個網址，例如 `https://todayworkout.pages.dev`。
+網站檔案放在這個 repo 的 `web/` 資料夾。接上之後，每次推送到 `main` 就會自動更新網站。
 
-> 拖進去的要是「裡面直接有 index.html 的那一層」資料夾。如果網址打開是 404，多半是多包了一層資料夾。
+1. 打開 <https://dash.cloudflare.com>，註冊或登入（免費帳號即可）。
+2. 左側選單點「**Workers & Pages**」→ 右上「**Create**」（建立）。
+3. 切到「**Pages**」分頁 → 選「**Connect to Git**」（連接 Git）。
+4. 授權 GitHub，選這個 repo（`Karxus1107/TodayWorkOut`），分支選 `main`。
+5. 建置設定：
+   - Framework preset：**None**
+   - Build command：**留空**
+   - Build output directory：**`web`**
+6. 按「**Save and Deploy**」，完成後會給你一個網址，例如 `https://todayworkout.pages.dev`。
+
+> Build output directory 一定要填 `web`。填錯或留空，網址打開會是 404。
 
 ## 二、在 iPhone 加到主畫面
 
@@ -24,12 +28,14 @@
 
 ## 三、之後要更新網站
 
-Cloudflare →「Workers & Pages」→ 點你的專案 →「**Create deployment**／**Create new deployment**」→ 再把新的 zip 拖進去 → Deploy。
-手機上重新打開 App 一兩次就會換成新版（`sw.js` 裡的 `VERSION` 每次更新改一下，例如最後的 `-1` 改 `-2`）。
+把修改推送到 `main`，Cloudflare 會自動部署，到專案的「Deployments」可以看進度。
+手機上重新打開 App 一兩次就會換成新版。`sw.js` 裡的 `VERSION` 每次更新都要改一下（例如最後的 `-10` 改 `-11`），不改的話手機可能一直用舊的離線快取。
+
+> 如果是從舊的「直接上傳 zip」專案搬過來：網址會變，而紀錄是綁網址存的。搬之前先到「我的 → **備份全部資料**」存一份檔案，在新網址的 App 用「從備份還原」。
 
 ## 只有手機的話
 
-Cloudflare 的網頁在 iPhone Safari 上也能操作。第 6 步改成點上傳區選檔案，從「檔案」App 選 `今天練什麼-web.zip`（zip 可以直接上傳，不必解壓）。
+Cloudflare 的網頁在 iPhone Safari 上也能操作，第一部分的設定步驟一樣能做；之後更新網站要在電腦或 GitHub 上推送修改。
 
 ## 資料與限制（請先知道）
 
