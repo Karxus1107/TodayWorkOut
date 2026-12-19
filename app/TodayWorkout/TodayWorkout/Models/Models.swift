@@ -74,6 +74,8 @@ final class Routine {
     /// 輪替指標：下一次要練第幾天
     var nextDayIndex: Int
     var createdAt: Date
+    /// 內建課表的一週練幾天（2–6）；0 代表使用者自己建立的課表
+    var programDays: Int = 0
 
     @Relationship(deleteRule: .cascade, inverse: \DayPlan.routine)
     var days: [DayPlan] = []

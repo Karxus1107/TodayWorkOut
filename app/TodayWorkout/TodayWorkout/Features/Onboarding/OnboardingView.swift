@@ -140,9 +140,19 @@ struct OnboardingView: View {
                 Text("今天練什麼，\n要照哪份課表？").font(.system(size: 30, weight: .heavy)).foregroundStyle(Theme.text)
                 Text("兩份都會保留，之後可在「菜單」分頁切換。").font(.subheadline).foregroundStyle(Theme.sub)
             }
-            optionCard(title: "我的課表（一週 4 練）", desc: "推日、拉日、腿日、上半身，依順序輪替", selected: useMine) { useMine = true }
+            optionCard(title: "我的課表（一週 \(days) 練）", desc: mineDesc, selected: useMine) { useMine = true }
             optionCard(title: "App 自動安排", desc: "依你剛剛選的目標、\(days) 天、\(minutes) 分鐘、\(equipment.title)產生", selected: !useMine) { useMine = false }
         }
+    }
+
+    private var mineDesc: String {
+        let base = "\(BuiltInPrograms.summary(days))，依順序輪替"
+        guard let mine = routines.first(where: { $0.source == .mine }) else { return base }
+        guard mine.programDays > 0 else { return "照你自己建立的課表" }
+        if mode == .edit && mine.programDays != days {
+            return base + "。會改成一週 \(days) 練，你對這份課表的修改會被取代"
+        }
+        return base
     }
 
     // MARK: 元件
@@ -207,6 +217,9 @@ struct OnboardingView: View {
         ))
 
         let all = (try? context.fetch(FetchDescriptor<Routine>())) ?? []
+        if useMine, let mine = all.first(where: { $0.source == .mine && $0.programDays > 0 }), mine.programDays != days {
+            Seeder.applyProgram(days, to: mine, context: context)
+        }
         let target = useMine
             ? all.first { $0.source == .mine && !$0.days.isEmpty }
             : all.first { $0.source == .auto }

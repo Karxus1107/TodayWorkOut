@@ -1,4 +1,4 @@
-// 內建動作庫與「一週 4 練」課表（由 iOS 版 ExerciseCatalog.swift 轉出）
+// 內建動作庫與內建課表（一週 2–6 練，以一週 4 練為基底）（由 iOS 版 ExerciseCatalog.swift 轉出）
 // 欄位：[key, 中文名, 英文名, 主要部位, 次要部位, 器材, 步驟[], 常見錯誤[]]
 export const CATALOG = [["bench","槓鈴臥推","Bench Press","胸","三頭・前三角","槓鈴",["躺平後雙腳踩穩，肩胛骨後收下壓","握距略寬於肩，槓鈴下放到胸口中下緣","吐氣把槓推回肩膀正上方"],
 ["屁股離開椅面","手肘過度外開，肩膀前側不舒服"]],
@@ -195,236 +195,1182 @@ export const CATALOG = [["bench","槓鈴臥推","Bench Press","胸","三頭・�
 ["bicycle_crunch","交替捲腹","Bicycle Crunch","核心","腹斜肌","自體重",["仰躺、雙手輕扶頭側","手肘與對側膝蓋靠近","左右交替"],
 ["速度太快沒有控制"]]];
 
-export const BUILTIN_ROUTINE = {
- "name": "一週 4 練",
- "subtitle": "依順序輪替，練完自動換下一天",
- "days": [
-  {
-   "name": "推日 Push",
-   "parts": "胸・肩・三頭",
-   "items": [
-    {
-     "key": "bench",
-     "sets": 3,
-     "min": 8,
-     "max": 10,
-     "rest": 120
-    },
-    {
-     "key": "incline_db_press",
-     "sets": 3,
-     "min": 8,
-     "max": 10,
-     "rest": 120
-    },
-    {
-     "key": "shoulder_press",
-     "sets": 3,
-     "min": 8,
-     "max": 10,
-     "rest": 90
-    },
-    {
-     "key": "lateral_raise",
-     "sets": 4,
-     "min": 12,
-     "max": 20,
-     "rest": 60
-    },
-    {
-     "key": "cable_fly",
-     "sets": 2,
-     "min": 12,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "triceps_pushdown",
-     "sets": 3,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "overhead_triceps_ext",
-     "sets": 2,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    }
-   ]
-  },
-  {
-   "name": "拉日 Pull",
-   "parts": "背・二頭",
-   "items": [
-    {
-     "key": "lat_pulldown",
-     "sets": 3,
-     "min": 8,
-     "max": 12,
-     "rest": 120
-    },
-    {
-     "key": "chest_supported_row",
-     "sets": 3,
-     "min": 8,
-     "max": 12,
-     "rest": 120
-    },
-    {
-     "key": "single_arm_pulldown",
-     "sets": 3,
-     "min": 10,
-     "max": 12,
-     "rest": 90
-    },
-    {
-     "key": "seated_cable_row",
-     "sets": 2,
-     "min": 10,
-     "max": 12,
-     "rest": 90
-    },
-    {
-     "key": "reverse_pec_deck",
-     "sets": 3,
-     "min": 12,
-     "max": 20,
-     "rest": 60
-    },
-    {
-     "key": "incline_db_curl",
-     "sets": 3,
-     "min": 10,
-     "max": 12,
-     "rest": 60
-    },
-    {
-     "key": "preacher_curl",
-     "sets": 2,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    }
-   ]
-  },
-  {
-   "name": "腿日 Legs",
-   "parts": "股四頭・腿後側・臀・小腿",
-   "items": [
-    {
-     "key": "hack_squat",
-     "sets": 3,
-     "min": 6,
-     "max": 10,
-     "rest": 150
-    },
-    {
-     "key": "rdl",
-     "sets": 3,
-     "min": 8,
-     "max": 10,
-     "rest": 120
-    },
-    {
-     "key": "leg_press",
-     "sets": 3,
-     "min": 10,
-     "max": 15,
-     "rest": 120
-    },
-    {
-     "key": "seated_leg_curl",
-     "sets": 3,
-     "min": 10,
-     "max": 15,
-     "rest": 90
-    },
-    {
-     "key": "hip_thrust",
-     "sets": 3,
-     "min": 8,
-     "max": 12,
-     "rest": 90
-    },
-    {
-     "key": "leg_extension",
-     "sets": 2,
-     "min": 12,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "standing_calf_raise",
-     "sets": 4,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    }
-   ]
-  },
-  {
-   "name": "上半身 Upper",
-   "parts": "胸・背・肩・手臂",
-   "items": [
-    {
-     "key": "incline_chest_press",
-     "sets": 3,
-     "min": 8,
-     "max": 12,
-     "rest": 120
-    },
-    {
-     "key": "pull_up",
-     "sets": 3,
-     "min": 8,
-     "max": 12,
-     "rest": 120
-    },
-    {
-     "key": "cable_row",
-     "sets": 3,
-     "min": 10,
-     "max": 12,
-     "rest": 90
-    },
-    {
-     "key": "lateral_raise",
-     "sets": 4,
-     "min": 12,
-     "max": 20,
-     "rest": 60
-    },
-    {
-     "key": "cable_fly",
-     "sets": 2,
-     "min": 12,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "cable_curl",
-     "sets": 3,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "cable_triceps_ext",
-     "sets": 3,
-     "min": 10,
-     "max": 15,
-     "rest": 60
-    },
-    {
-     "key": "rear_delt_cable_fly",
-     "sets": 2,
-     "min": 15,
-     "max": 20,
-     "rest": 60
-    }
-   ]
-  }
- ]
+// 內建課表：一週 2–6 練。以 Karxus 的一週 4 練為基底，依「每個部位一週練兩次」排。
+// 由 plan/programs.md 的規格產生，iOS 版在 ExerciseCatalog.swift 的 BuiltInPrograms。
+export const BUILTIN_PROGRAMS = {
+ "2": {
+  "name": "一週 2 練",
+  "subtitle": "全身 A、B 輪替，每個部位一週練兩次",
+  "days": [
+   {
+    "name": "全身 A",
+    "parts": "全身",
+    "items": [
+     {
+      "key": "bench",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "lat_pulldown",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "hack_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "rdl",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "shoulder_press",
+      "sets": 2,
+      "min": 8,
+      "max": 10,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "incline_db_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 12,
+      "rest": 60
+     },
+     {
+      "key": "triceps_pushdown",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "全身 B",
+    "parts": "全身",
+    "items": [
+     {
+      "key": "incline_db_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "chest_supported_row",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "leg_press",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 120
+     },
+     {
+      "key": "seated_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "standing_calf_raise",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "overhead_triceps_ext",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "hanging_leg_raise",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   }
+  ]
+ },
+ "3": {
+  "name": "一週 3 練",
+  "subtitle": "上半身、下半身＋腹、全身輪替，每個部位一週練兩次",
+  "days": [
+   {
+    "name": "上半身 Upper",
+    "parts": "胸・背・肩・手臂",
+    "items": [
+     {
+      "key": "incline_chest_press",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "pull_up",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "cable_row",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_triceps_ext",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "rear_delt_cable_fly",
+      "sets": 2,
+      "min": 15,
+      "max": 20,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "下半身＋腹 Lower + Abs",
+    "parts": "股四頭・腿後側・臀・小腿・腹",
+    "items": [
+     {
+      "key": "hack_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "rdl",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "leg_press",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 120
+     },
+     {
+      "key": "seated_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "standing_calf_raise",
+      "sets": 4,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "hanging_leg_raise",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "全身 Full Body",
+    "parts": "全身",
+    "items": [
+     {
+      "key": "bench",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "chest_supported_row",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "back_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "hip_thrust",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "incline_db_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 12,
+      "rest": 60
+     },
+     {
+      "key": "triceps_pushdown",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_crunch",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   }
+  ]
+ },
+ "4": {
+  "name": "一週 4 練",
+  "subtitle": "推、拉、腿、上半身輪替，練完自動換下一天",
+  "days": [
+   {
+    "name": "推日 Push",
+    "parts": "胸・肩・三頭",
+    "items": [
+     {
+      "key": "bench",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "incline_db_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "shoulder_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "triceps_pushdown",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "overhead_triceps_ext",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "拉日 Pull",
+    "parts": "背・二頭・腹",
+    "items": [
+     {
+      "key": "lat_pulldown",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "chest_supported_row",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "single_arm_pulldown",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "seated_cable_row",
+      "sets": 2,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "reverse_pec_deck",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "incline_db_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 60
+     },
+     {
+      "key": "preacher_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "hanging_leg_raise",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "腿日 Legs",
+    "parts": "股四頭・腿後側・臀・小腿",
+    "items": [
+     {
+      "key": "hack_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "rdl",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "leg_press",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 120
+     },
+     {
+      "key": "seated_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "hip_thrust",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "standing_calf_raise",
+      "sets": 4,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "上半身 Upper",
+    "parts": "胸・背・肩・手臂",
+    "items": [
+     {
+      "key": "incline_chest_press",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "pull_up",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "cable_row",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_triceps_ext",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "rear_delt_cable_fly",
+      "sets": 2,
+      "min": 15,
+      "max": 20,
+      "rest": 60
+     }
+    ]
+   }
+  ]
+ },
+ "5": {
+  "name": "一週 5 練",
+  "subtitle": "推、拉、腿、上半身、腿＋腹輪替，建議練完腿日休一天",
+  "days": [
+   {
+    "name": "推日 Push",
+    "parts": "胸・肩・三頭",
+    "items": [
+     {
+      "key": "bench",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "incline_db_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "shoulder_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "triceps_pushdown",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "overhead_triceps_ext",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "拉日 Pull",
+    "parts": "背・二頭・腹",
+    "items": [
+     {
+      "key": "lat_pulldown",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "chest_supported_row",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "single_arm_pulldown",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "seated_cable_row",
+      "sets": 2,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "reverse_pec_deck",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "incline_db_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 60
+     },
+     {
+      "key": "preacher_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "hanging_leg_raise",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "腿日 Legs",
+    "parts": "股四頭・腿後側・臀・小腿",
+    "items": [
+     {
+      "key": "hack_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "rdl",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "leg_press",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 120
+     },
+     {
+      "key": "seated_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "hip_thrust",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "standing_calf_raise",
+      "sets": 4,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "上半身 Upper",
+    "parts": "胸・背・肩・手臂",
+    "items": [
+     {
+      "key": "incline_chest_press",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "pull_up",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "cable_row",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_triceps_ext",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "rear_delt_cable_fly",
+      "sets": 2,
+      "min": 15,
+      "max": 20,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "腿＋腹 Legs + Abs",
+    "parts": "股四頭・腿後側・小腿・腹",
+    "items": [
+     {
+      "key": "back_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "bulgarian_split_squat",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lying_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "seated_calf_raise",
+      "sets": 3,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_crunch",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   }
+  ]
+ },
+ "6": {
+  "name": "一週 6 練",
+  "subtitle": "推、拉、腿各練兩次，每個部位一週練兩次",
+  "days": [
+   {
+    "name": "推日 Push",
+    "parts": "胸・肩・三頭",
+    "items": [
+     {
+      "key": "bench",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "incline_db_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "shoulder_press",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 90
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_fly",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "triceps_pushdown",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "overhead_triceps_ext",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "拉日 Pull",
+    "parts": "背・二頭・腹",
+    "items": [
+     {
+      "key": "lat_pulldown",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "chest_supported_row",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "single_arm_pulldown",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "seated_cable_row",
+      "sets": 2,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "reverse_pec_deck",
+      "sets": 3,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "incline_db_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 60
+     },
+     {
+      "key": "preacher_curl",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "hanging_leg_raise",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "腿日 Legs",
+    "parts": "股四頭・腿後側・臀・小腿",
+    "items": [
+     {
+      "key": "hack_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "rdl",
+      "sets": 3,
+      "min": 8,
+      "max": 10,
+      "rest": 120
+     },
+     {
+      "key": "leg_press",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 120
+     },
+     {
+      "key": "seated_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "hip_thrust",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "standing_calf_raise",
+      "sets": 4,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "推日 B Push",
+    "parts": "胸・肩・三頭",
+    "items": [
+     {
+      "key": "incline_chest_press",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "db_shoulder_press",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "cable_fly",
+      "sets": 3,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "lateral_raise",
+      "sets": 4,
+      "min": 12,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_triceps_ext",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "overhead_triceps_ext",
+      "sets": 2,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "拉日 B Pull",
+    "parts": "背・後三角・二頭・腹",
+    "items": [
+     {
+      "key": "pull_up",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 120
+     },
+     {
+      "key": "cable_row",
+      "sets": 3,
+      "min": 10,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "straight_arm_pulldown",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "rear_delt_cable_fly",
+      "sets": 3,
+      "min": 15,
+      "max": 20,
+      "rest": 60
+     },
+     {
+      "key": "cable_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "ab_wheel",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 60
+     }
+    ]
+   },
+   {
+    "name": "腿＋腹 Legs + Abs",
+    "parts": "股四頭・腿後側・小腿・腹",
+    "items": [
+     {
+      "key": "back_squat",
+      "sets": 3,
+      "min": 6,
+      "max": 10,
+      "rest": 150
+     },
+     {
+      "key": "bulgarian_split_squat",
+      "sets": 3,
+      "min": 8,
+      "max": 12,
+      "rest": 90
+     },
+     {
+      "key": "lying_leg_curl",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 90
+     },
+     {
+      "key": "leg_extension",
+      "sets": 2,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "seated_calf_raise",
+      "sets": 3,
+      "min": 12,
+      "max": 15,
+      "rest": 60
+     },
+     {
+      "key": "cable_crunch",
+      "sets": 3,
+      "min": 10,
+      "max": 15,
+      "rest": 60
+     }
+    ]
+   }
+  ]
+ }
 };
+
+export const PROGRAM_DAYS = [2, 3, 4, 5, 6];
+export const BUILTIN_ROUTINE = BUILTIN_PROGRAMS[4];

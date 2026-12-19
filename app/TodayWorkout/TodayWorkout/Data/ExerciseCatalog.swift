@@ -347,51 +347,140 @@ enum ExerciseCatalog {
     ]
 }
 
-/// Karxus 提供的一週 4 練菜單（內建課表）
-enum BuiltInRoutine {
+/// 內建課表：一週 2–6 練。以 Karxus 的一週 4 練為基底，依「每個部位一週練兩次」排（規格見 plan/programs.md）。
+enum BuiltInPrograms {
     struct Item { let key: String; let sets: Int; let min: Int; let max: Int; let rest: Int }
     struct Day { let name: String; let parts: String; let items: [Item] }
+    struct Program { let daysPerWeek: Int; let subtitle: String; let days: [Day]
+        var name: String { "一週 \(daysPerWeek) 練" }
+    }
 
-    static let name = "一週 4 練"
-    static let subtitle = "依順序輪替，練完自動換下一天"
+    static let range = 2...6
 
-    static let days: [Day] = [
-        Day(name: "推日 Push", parts: "胸・肩・三頭", items: [
-            Item(key: "bench", sets: 3, min: 8, max: 10, rest: 120),
-            Item(key: "incline_db_press", sets: 3, min: 8, max: 10, rest: 120),
-            Item(key: "shoulder_press", sets: 3, min: 8, max: 10, rest: 90),
-            Item(key: "lateral_raise", sets: 4, min: 12, max: 20, rest: 60),
-            Item(key: "cable_fly", sets: 2, min: 12, max: 15, rest: 60),
-            Item(key: "triceps_pushdown", sets: 3, min: 10, max: 15, rest: 60),
-            Item(key: "overhead_triceps_ext", sets: 2, min: 10, max: 15, rest: 60)
-        ]),
-        Day(name: "拉日 Pull", parts: "背・二頭", items: [
-            Item(key: "lat_pulldown", sets: 3, min: 8, max: 12, rest: 120),
-            Item(key: "chest_supported_row", sets: 3, min: 8, max: 12, rest: 120),
-            Item(key: "single_arm_pulldown", sets: 3, min: 10, max: 12, rest: 90),
-            Item(key: "seated_cable_row", sets: 2, min: 10, max: 12, rest: 90),
-            Item(key: "reverse_pec_deck", sets: 3, min: 12, max: 20, rest: 60),
-            Item(key: "incline_db_curl", sets: 3, min: 10, max: 12, rest: 60),
-            Item(key: "preacher_curl", sets: 2, min: 10, max: 15, rest: 60)
-        ]),
-        Day(name: "腿日 Legs", parts: "股四頭・腿後側・臀・小腿", items: [
-            Item(key: "hack_squat", sets: 3, min: 6, max: 10, rest: 150),
-            Item(key: "rdl", sets: 3, min: 8, max: 10, rest: 120),
-            Item(key: "leg_press", sets: 3, min: 10, max: 15, rest: 120),
-            Item(key: "seated_leg_curl", sets: 3, min: 10, max: 15, rest: 90),
-            Item(key: "hip_thrust", sets: 3, min: 8, max: 12, rest: 90),
-            Item(key: "leg_extension", sets: 2, min: 12, max: 15, rest: 60),
-            Item(key: "standing_calf_raise", sets: 4, min: 10, max: 15, rest: 60)
-        ]),
-        Day(name: "上半身 Upper", parts: "胸・背・肩・手臂", items: [
-            Item(key: "incline_chest_press", sets: 3, min: 8, max: 12, rest: 120),
-            Item(key: "pull_up", sets: 3, min: 8, max: 12, rest: 120),
-            Item(key: "cable_row", sets: 3, min: 10, max: 12, rest: 90),
-            Item(key: "lateral_raise", sets: 4, min: 12, max: 20, rest: 60),
-            Item(key: "cable_fly", sets: 2, min: 12, max: 15, rest: 60),
-            Item(key: "cable_curl", sets: 3, min: 10, max: 15, rest: 60),
-            Item(key: "cable_triceps_ext", sets: 3, min: 10, max: 15, rest: 60),
-            Item(key: "rear_delt_cable_fly", sets: 2, min: 15, max: 20, rest: 60)
-        ])
+    /// 菜單名稱去掉英文，例如「推日 B Push」→「推日 B」
+    static func shortName(_ name: String) -> String {
+        name.replacingOccurrences(of: "\\s+[A-Za-z]{2,}[A-Za-z +]*$", with: "", options: .regularExpression)
+    }
+
+    /// 例如「推日、拉日、腿日、上半身」
+    static func summary(_ n: Int) -> String {
+        program(n).days.map { shortName($0.name) }.joined(separator: "、")
+    }
+
+    /// 一週 n 練的內建課表；超出 2–6 時取最接近的天數
+    static func program(_ n: Int) -> Program {
+        let d = min(max(n, range.lowerBound), range.upperBound)
+        return all.first { $0.daysPerWeek == d } ?? all[2]
+    }
+
+    private static let day0 = Day(name: "全身 A", parts: "全身", items: [
+        Item(key: "bench", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "lat_pulldown", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "hack_squat", sets: 3, min: 6, max: 10, rest: 150),
+        Item(key: "rdl", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "shoulder_press", sets: 2, min: 8, max: 10, rest: 90),
+        Item(key: "lateral_raise", sets: 3, min: 12, max: 20, rest: 60),
+        Item(key: "incline_db_curl", sets: 2, min: 10, max: 12, rest: 60),
+        Item(key: "triceps_pushdown", sets: 2, min: 10, max: 15, rest: 60)
+    ])
+    private static let day1 = Day(name: "全身 B", parts: "全身", items: [
+        Item(key: "incline_db_press", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "chest_supported_row", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "leg_press", sets: 3, min: 10, max: 15, rest: 120),
+        Item(key: "seated_leg_curl", sets: 3, min: 10, max: 15, rest: 90),
+        Item(key: "lateral_raise", sets: 3, min: 12, max: 20, rest: 60),
+        Item(key: "standing_calf_raise", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "cable_curl", sets: 2, min: 10, max: 15, rest: 60),
+        Item(key: "overhead_triceps_ext", sets: 2, min: 10, max: 15, rest: 60),
+        Item(key: "hanging_leg_raise", sets: 2, min: 10, max: 15, rest: 60)
+    ])
+    private static let day2 = Day(name: "上半身 Upper", parts: "胸・背・肩・手臂", items: [
+        Item(key: "incline_chest_press", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "pull_up", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "cable_row", sets: 3, min: 10, max: 12, rest: 90),
+        Item(key: "lateral_raise", sets: 4, min: 12, max: 20, rest: 60),
+        Item(key: "cable_fly", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "cable_curl", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "cable_triceps_ext", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "rear_delt_cable_fly", sets: 2, min: 15, max: 20, rest: 60)
+    ])
+    private static let day3 = Day(name: "下半身＋腹 Lower + Abs", parts: "股四頭・腿後側・臀・小腿・腹", items: [
+        Item(key: "hack_squat", sets: 3, min: 6, max: 10, rest: 150),
+        Item(key: "rdl", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "leg_press", sets: 3, min: 10, max: 15, rest: 120),
+        Item(key: "seated_leg_curl", sets: 3, min: 10, max: 15, rest: 90),
+        Item(key: "leg_extension", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "standing_calf_raise", sets: 4, min: 10, max: 15, rest: 60),
+        Item(key: "hanging_leg_raise", sets: 3, min: 10, max: 15, rest: 60)
+    ])
+    private static let day4 = Day(name: "全身 Full Body", parts: "全身", items: [
+        Item(key: "bench", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "chest_supported_row", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "back_squat", sets: 3, min: 6, max: 10, rest: 150),
+        Item(key: "hip_thrust", sets: 3, min: 8, max: 12, rest: 90),
+        Item(key: "lateral_raise", sets: 3, min: 12, max: 20, rest: 60),
+        Item(key: "incline_db_curl", sets: 2, min: 10, max: 12, rest: 60),
+        Item(key: "triceps_pushdown", sets: 2, min: 10, max: 15, rest: 60),
+        Item(key: "cable_crunch", sets: 2, min: 10, max: 15, rest: 60)
+    ])
+    private static let day5 = Day(name: "推日 Push", parts: "胸・肩・三頭", items: [
+        Item(key: "bench", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "incline_db_press", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "shoulder_press", sets: 3, min: 8, max: 10, rest: 90),
+        Item(key: "lateral_raise", sets: 4, min: 12, max: 20, rest: 60),
+        Item(key: "cable_fly", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "triceps_pushdown", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "overhead_triceps_ext", sets: 2, min: 10, max: 15, rest: 60)
+    ])
+    private static let day6 = Day(name: "拉日 Pull", parts: "背・二頭・腹", items: [
+        Item(key: "lat_pulldown", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "chest_supported_row", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "single_arm_pulldown", sets: 3, min: 10, max: 12, rest: 90),
+        Item(key: "seated_cable_row", sets: 2, min: 10, max: 12, rest: 90),
+        Item(key: "reverse_pec_deck", sets: 3, min: 12, max: 20, rest: 60),
+        Item(key: "incline_db_curl", sets: 3, min: 10, max: 12, rest: 60),
+        Item(key: "preacher_curl", sets: 2, min: 10, max: 15, rest: 60),
+        Item(key: "hanging_leg_raise", sets: 3, min: 10, max: 15, rest: 60)
+    ])
+    private static let day7 = Day(name: "腿日 Legs", parts: "股四頭・腿後側・臀・小腿", items: [
+        Item(key: "hack_squat", sets: 3, min: 6, max: 10, rest: 150),
+        Item(key: "rdl", sets: 3, min: 8, max: 10, rest: 120),
+        Item(key: "leg_press", sets: 3, min: 10, max: 15, rest: 120),
+        Item(key: "seated_leg_curl", sets: 3, min: 10, max: 15, rest: 90),
+        Item(key: "hip_thrust", sets: 3, min: 8, max: 12, rest: 90),
+        Item(key: "leg_extension", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "standing_calf_raise", sets: 4, min: 10, max: 15, rest: 60)
+    ])
+    private static let day8 = Day(name: "腿＋腹 Legs + Abs", parts: "股四頭・腿後側・小腿・腹", items: [
+        Item(key: "back_squat", sets: 3, min: 6, max: 10, rest: 150),
+        Item(key: "bulgarian_split_squat", sets: 3, min: 8, max: 12, rest: 90),
+        Item(key: "lying_leg_curl", sets: 3, min: 10, max: 15, rest: 90),
+        Item(key: "leg_extension", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "seated_calf_raise", sets: 3, min: 12, max: 15, rest: 60),
+        Item(key: "cable_crunch", sets: 3, min: 10, max: 15, rest: 60)
+    ])
+    private static let day9 = Day(name: "推日 B Push", parts: "胸・肩・三頭", items: [
+        Item(key: "incline_chest_press", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "db_shoulder_press", sets: 3, min: 8, max: 12, rest: 90),
+        Item(key: "cable_fly", sets: 3, min: 12, max: 15, rest: 60),
+        Item(key: "lateral_raise", sets: 4, min: 12, max: 20, rest: 60),
+        Item(key: "cable_triceps_ext", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "overhead_triceps_ext", sets: 2, min: 10, max: 15, rest: 60)
+    ])
+    private static let day10 = Day(name: "拉日 B Pull", parts: "背・後三角・二頭・腹", items: [
+        Item(key: "pull_up", sets: 3, min: 8, max: 12, rest: 120),
+        Item(key: "cable_row", sets: 3, min: 10, max: 12, rest: 90),
+        Item(key: "straight_arm_pulldown", sets: 2, min: 12, max: 15, rest: 60),
+        Item(key: "rear_delt_cable_fly", sets: 3, min: 15, max: 20, rest: 60),
+        Item(key: "cable_curl", sets: 3, min: 10, max: 15, rest: 60),
+        Item(key: "ab_wheel", sets: 3, min: 8, max: 12, rest: 60)
+    ])
+
+    static let all: [Program] = [
+        Program(daysPerWeek: 2, subtitle: "全身 A、B 輪替，每個部位一週練兩次", days: [day0, day1]),
+        Program(daysPerWeek: 3, subtitle: "上半身、下半身＋腹、全身輪替，每個部位一週練兩次", days: [day2, day3, day4]),
+        Program(daysPerWeek: 4, subtitle: "推、拉、腿、上半身輪替，練完自動換下一天", days: [day5, day6, day7, day2]),
+        Program(daysPerWeek: 5, subtitle: "推、拉、腿、上半身、腿＋腹輪替，建議練完腿日休一天", days: [day5, day6, day7, day2, day8]),
+        Program(daysPerWeek: 6, subtitle: "推、拉、腿各練兩次，每個部位一週練兩次", days: [day5, day6, day7, day9, day10, day8])
     ]
 }

@@ -1,8 +1,8 @@
 // 今天練什麼（網頁版 PWA）
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
-import { CATALOG, BUILTIN_ROUTINE } from './data.js';
+import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS } from './data.js';
 
-const APP_VERSION = '1.0.0（網頁版）';
+const APP_VERSION = '1.1.0（網頁版）';
 const STORE_KEY = 'todayWorkout.v1';
 
 // ============================================================
@@ -72,7 +72,7 @@ const wText = (kg, u = unit()) => `${num(disp(kg, u))} ${u}`;
 // ============================================================
 function defaults() {
   return {
-    v: 1,
+    v: 2,
     settings: {
       onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
       appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, hideInstallTip: false
@@ -93,7 +93,7 @@ function loadState() {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const s = JSON.parse(raw); const d = defaults();
-      return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) } };
+      return migrate({ ...d, v: s.v || 1, ...s, settings: { ...d.settings, ...(s.settings || {}) } });
     }
   } catch (e) { console.warn(e); }
   return null;
@@ -117,17 +117,44 @@ function exIcon(e) {
   }
 }
 
+// ---------- 內建課表（一週 2–6 練） ----------
+const programOf = (n) => BUILTIN_PROGRAMS[clamp(n || 4, 2, 6)];
+const programDays = (n) => programOf(n).days.map((d) => ({
+  id: uid(), name: d.name, parts: d.parts, weekdays: [],
+  items: d.items.map((it) => ({ id: uid(), ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
+}));
+const shortDayName = (name) => name.replace(/\s+[A-Za-z]{2,}[A-Za-z +]*$/, '');
+const programSummary = (n) => programOf(n).days.map((d) => shortDayName(d.name)).join('、');
+/** 把內建課表改成一週 n 練：重排每天的菜單，從第 1 天開始 */
+function applyProgram(r, n) {
+  const p = programOf(n);
+  Object.assign(r, { program: clamp(n, 2, 6), name: p.name, subtitle: p.subtitle, days: programDays(n), next: 0 });
+  if (S.today) S.today.overrideDayId = null;
+}
+
 function seed() {
-  const r = {
-    id: uid(), name: BUILTIN_ROUTINE.name, subtitle: BUILTIN_ROUTINE.subtitle, source: 'mine', active: true, next: 0,
-    created: Date.now(),
-    days: BUILTIN_ROUTINE.days.map((d) => ({
-      id: uid(), name: d.name, parts: d.parts, weekdays: [],
-      items: d.items.map((it) => ({ id: uid(), ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
-    }))
-  };
+  const n = clamp(S.settings.days || 4, 2, 6);
+  const r = { id: uid(), source: 'mine', active: true, created: Date.now() };
+  applyProgram(r, n);
   S.routines.push(r);
   regenerateAuto();
+}
+
+/** 舊資料升級：v1 的「一週 4 練」標成內建課表，並在拉日補上腹肌（只做一次） */
+function migrate(state) {
+  if ((state.v || 1) >= 2) return state;
+  const r = state.routines.find((x) => x.source === 'mine' && x.name === '一週 4 練' && !x.program);
+  if (r) {
+    r.program = 4;
+    r.subtitle = BUILTIN_PROGRAMS[4].subtitle;
+    const pull = r.days.find((d) => d.name === '拉日 Pull');
+    if (pull && !pull.items.some((it) => it.ex === 'hanging_leg_raise')) {
+      pull.items.push({ id: uid(), ex: 'hanging_leg_raise', sets: 3, min: 10, max: 15, rest: 60 });
+      if (pull.parts === '背・二頭') pull.parts = '背・二頭・腹';
+    }
+  }
+  state.v = 2;
+  return state;
 }
 
 // ---------- 課表 ----------
@@ -701,6 +728,11 @@ function vPlans() {
   h += `<div class="seg" style="margin-bottom:14px">${[['mine', '我的課表'], ['auto', 'App 推薦']].map(([k, t]) =>
     `<button data-a="plansSeg" data-v="${k}" aria-pressed="${ui.plansSeg === k}">${t}</button>`).join('')}</div>`;
   if (ui.plansSeg === 'mine') {
+    if (mine?.program) {
+      h += `<div class="card stack"><h2 class="h-s">一週練幾天</h2>
+        <div class="chips fill">${PROGRAM_DAYS.map((n) => `<button class="chip" data-a="setProgram" data-n="${n}" aria-pressed="${mine.program === n}">${n}</button>`).join('')}</div>
+        <div class="foot">選好天數，App 會照內建菜單排好每天練什麼：${esc(programSummary(mine.program))}。</div></div>`;
+    }
     h += mine ? routineSection(mine) : `<button class="btn" data-a="createMine">建立我的課表</button>`;
   } else if (auto) {
     h += routineSection(auto) + `<button class="btn secondary" data-a="regenAuto">✨ 依目前設定重新安排</button>
@@ -1009,7 +1041,7 @@ function vOnboarding(mode) {
       <h2 class="h-s mt16">可用器材</h2><div class="options mt8">${Object.entries(ACCESS).map(([k, [t, d]]) => opt('equipment', k, t, d)).join('')}</div>`;
   } else {
     body = `<h1 class="h-xl">今天練什麼，<br>要照哪份課表？</h1><p class="sub">兩份都會保留，之後可在「菜單」分頁切換。</p>
-      <div class="options mt16">${opt('useMine', 'true', '我的課表（一週 4 練）', '推日、拉日、腿日、上半身，依順序輪替')}
+      <div class="options mt16">${opt('useMine', 'true', `我的課表（一週 ${o.days} 練）`, mineObDesc(o.days, edit))}
       ${opt('useMine', 'false', 'App 自動安排', `依你剛剛選的目標、${o.days} 天、${o.minutes} 分鐘、${ACCESS[o.equipment][0]}產生`)}</div>`;
   }
   const left = o.step > 0 ? `<button class="navbtn" data-a="obStep" data-d="-1">${ICON.back}<span>上一步</span></button>` : edit ? `<button class="navbtn" data-a="obCancel">取消</button>` : '';
@@ -1017,8 +1049,16 @@ function vOnboarding(mode) {
     `<div class="mt16" style="padding-top:8px"><button class="btn" data-a="${o.step < 2 ? 'obStep' : 'obFinish'}" data-d="1" data-edit="${edit}">${o.step < 2 ? '下一步' : edit ? '儲存' : '開始使用'}</button>
     ${o.step === 0 && !edit ? `<button class="link" style="width:100%;justify-content:center" data-a="obQuick">我有自己的課表，直接使用</button>` : ''}</div>`;
 }
+function mineObDesc(n, edit) {
+  const mine = S.routines.find((r) => r.source === 'mine');
+  const base = `${programSummary(n)}，依順序輪替`;
+  if (!mine || !mine.program) return mine ? '照你自己建立的課表' : base;
+  return edit && mine.program !== n ? `${base}。會改成一週 ${n} 練，你對這份課表的修改會被取代` : base;
+}
 function finishOnboarding(edit) {
   const o = ui.ob;
+  const mine = S.routines.find((r) => r.source === 'mine');
+  if (o.useMine && mine?.program && mine.program !== o.days) applyProgram(mine, o.days);
   Object.assign(S.settings, { goal: o.goal, level: o.level, days: o.days, minutes: o.minutes, equipment: o.equipment });
   regenerateAuto();
   const target = o.useMine ? S.routines.find((r) => r.source === 'mine' && r.days.length) : S.routines.find((r) => r.source === 'auto');
@@ -1230,6 +1270,15 @@ const A = {
 
   // 菜單
   plansSeg(d) { ui.plansSeg = d.v; render(); },
+  setProgram(d) {
+    const n = +d.n; const mine = S.routines.find((r) => r.source === 'mine' && r.program);
+    if (!mine || mine.program === n) return;
+    actionSheet(`改成一週 ${n} 練？每天的菜單會照內建課表重排（${programSummary(n)}），你對這份課表的修改會被取代，訓練紀錄不受影響。`, [{
+      label: `改成一週 ${n} 練`, primary: true, run: () => {
+        applyProgram(mine, n); S.settings.days = n; save(); render(); toast(`已改成一週 ${n} 練`);
+      }
+    }]);
+  },
   activate(d) { S.routines.forEach((r) => { r.active = r.id === d.id; }); save(); render(); toast('已切換課表'); },
   regenAuto() {
     actionSheet('依目前設定重新安排？你對推薦課表的修改會被覆蓋。', [{ label: '重新安排', primary: true, run: () => { regenerateAuto(); save(); render(); toast('已重新安排'); } }]);
@@ -1405,7 +1454,7 @@ const CH = {
         if (!data.settings || !Array.isArray(data.routines) || !Array.isArray(data.sessions)) throw new Error('格式不對');
         actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄）。`, [{
           label: '還原', danger: true, run: () => {
-            const dd = defaults(); S = { ...dd, ...data, settings: { ...dd.settings, ...data.settings } };
+            const dd = defaults(); S = migrate({ ...dd, v: data.v || 1, ...data, settings: { ...dd.settings, ...data.settings } });
             save(); applyTheme(); go('today'); render(); toast('已還原備份');
           }
         }]);

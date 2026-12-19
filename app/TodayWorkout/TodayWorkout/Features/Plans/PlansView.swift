@@ -7,6 +7,8 @@ struct PlansView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Routine.createdAt) private var routines: [Routine]
     @State private var segment: Segment = .mine
+    @State private var pendingProgram: Int?
+    @AppStorage(SettingsKey.daysPerWeek) private var savedDays = 4
 
     private var mine: Routine? { routines.first { $0.source == .mine } }
     private var auto: Routine? { routines.first { $0.source == .auto } }
@@ -23,6 +25,7 @@ struct PlansView: View {
                     switch segment {
                     case .mine:
                         if let mine {
+                            if mine.programDays > 0 { programPicker(mine) }
                             routineSection(mine, editable: true)
                         } else {
                             Button("建立我的課表") { createMine() }.buttonStyle(PrimaryButtonStyle())
@@ -60,7 +63,50 @@ struct PlansView: View {
                 }
             }
             .navigationDestination(for: DayPlan.self) { DayPlanEditorView(day: $0) }
+            .confirmationDialog(programConfirmTitle, isPresented: programConfirmShown, titleVisibility: .visible) {
+                if let n = pendingProgram {
+                    Button("改成一週 \(n) 練") { changeProgram(to: n) }
+                }
+                Button("取消", role: .cancel) { pendingProgram = nil }
+            }
         }
+    }
+
+    // MARK: 一週練幾天
+
+    private func programPicker(_ routine: Routine) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("一週練幾天").font(.headline).foregroundStyle(Theme.text)
+                HStack(spacing: 8) {
+                    ForEach(Array(BuiltInPrograms.range), id: \.self) { n in
+                        Chip(title: "\(n)", selected: routine.programDays == n) {
+                            if routine.programDays != n { pendingProgram = n }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                Text("選好天數，App 會照內建菜單排好每天練什麼：\(BuiltInPrograms.summary(routine.programDays))。")
+                    .font(.footnote).foregroundStyle(Theme.sub)
+            }
+        }
+    }
+
+    private var programConfirmShown: Binding<Bool> {
+        Binding(get: { pendingProgram != nil }, set: { if !$0 { pendingProgram = nil } })
+    }
+
+    private var programConfirmTitle: String {
+        guard let n = pendingProgram else { return "" }
+        return "改成一週 \(n) 練？每天的菜單會照內建課表重排（\(BuiltInPrograms.summary(n))），你對這份課表的修改會被取代，訓練紀錄不受影響。"
+    }
+
+    private func changeProgram(to n: Int) {
+        guard let mine, mine.programDays > 0 else { return }
+        Seeder.applyProgram(n, to: mine, context: context)
+        savedDays = n
+        pendingProgram = nil
+        try? context.save()
     }
 
     @ViewBuilder
