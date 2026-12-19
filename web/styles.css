@@ -268,3 +268,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 @keyframes stamp { from { transform: scale(.75); } to { transform: scale(1); } }
 @keyframes ripple { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 14px transparent; } }
 @media (prefers-reduced-motion: reduce) { .set-row.pop .check, .week .dot.pop { animation: none; } }
+
+/* App 推薦：組合裡每一天的清單 */
+.combo-days { display: grid; gap: 4px; }
+.combo-days .sub { color: var(--sub); }

@@ -23,7 +23,9 @@ struct OnboardingView: View {
     @State private var days = 4
     @State private var minutes = 60
     @State private var equipment: EquipmentAccess = .gym
-    @State private var useMine = true
+    /// 第 3 步：維持目前的我的課表，或把哪個推薦組合放進我的課表
+    enum Choice { case keep, builtin, auto }
+    @State private var choice: Choice = .builtin
     @State private var loaded = false
 
     private let minuteOptions = [30, 45, 60]
@@ -66,7 +68,7 @@ struct OnboardingView: View {
 
                 if step == 0 && mode == .firstRun {
                     Button("我有自己的課表，直接使用") {
-                        useMine = true
+                        choice = .builtin
                         finish()
                     }
                     .font(.subheadline.bold())
@@ -134,25 +136,24 @@ struct OnboardingView: View {
         }
     }
 
+    private var mine: Routine? { routines.first { $0.source == .mine } }
+
     private var stepRoutine: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("今天練什麼，\n要照哪份課表？").font(.system(size: 30, weight: .heavy)).foregroundStyle(Theme.text)
-                Text("兩份都會保留，之後可在「菜單」分頁切換。").font(.subheadline).foregroundStyle(Theme.sub)
+                Text("一週 \(days) 練，\n要照哪個組合？").font(.system(size: 30, weight: .heavy)).foregroundStyle(Theme.text)
+                Text("選好的組合會放進「我的課表」，之後可以在「菜單 → App 推薦」換。").font(.subheadline).foregroundStyle(Theme.sub)
             }
-            optionCard(title: "我的課表（一週 \(days) 練）", desc: mineDesc, selected: useMine) { useMine = true }
-            optionCard(title: "App 自動安排", desc: "依你剛剛選的目標、\(days) 天、\(minutes) 分鐘、\(equipment.title)產生", selected: !useMine) { useMine = false }
+            if mode == .edit, let mine, !mine.days.isEmpty {
+                optionCard(title: "維持目前的我的課表", desc: "目前：\(mine.name)，\(mine.days.count) 天", selected: choice == .keep) { choice = .keep }
+            }
+            optionCard(title: "內建菜單・一週 \(days) 練", desc: "\(BuiltInPrograms.summary(days))，依順序輪替", selected: choice == .builtin) { choice = .builtin }
+            optionCard(title: "依你的目標安排", desc: "依你剛剛選的目標、\(days) 天、\(minutes) 分鐘、\(equipment.title)產生", selected: choice == .auto) { choice = .auto }
+            if mode == .edit && choice != .keep && !(mine?.days.isEmpty ?? true) {
+                Text("我的課表每天的菜單會換成這組，你對它的修改會被取代，訓練紀錄不受影響。")
+                    .font(.footnote).foregroundStyle(Theme.sub)
+            }
         }
-    }
-
-    private var mineDesc: String {
-        let base = "\(BuiltInPrograms.summary(days))，依順序輪替"
-        guard let mine = routines.first(where: { $0.source == .mine }) else { return base }
-        guard mine.programDays > 0 else { return "照你自己建立的課表" }
-        if mode == .edit && mine.programDays != days {
-            return base + "。會改成一週 \(days) 練，你對這份課表的修改會被取代"
-        }
-        return base
     }
 
     // MARK: 元件
@@ -199,8 +200,8 @@ struct OnboardingView: View {
         days = savedDays
         minutes = minuteOptions.contains(savedMinutes) ? savedMinutes : 60
         equipment = savedEquipment
-        if mode == .edit {
-            useMine = routines.first { $0.isActive }?.source != .auto
+        if mode == .edit, let mine, !mine.days.isEmpty {
+            choice = .keep
         }
     }
 
@@ -211,21 +212,16 @@ struct OnboardingView: View {
         savedMinutes = minutes
         savedEquipment = equipment
 
-        AutoPlanner.regenerate(context: context, prefs: Prefs(
+        let prefs = Prefs(
             goal: goal, level: level, days: days, minutes: minutes, equipment: equipment,
             defaultRest: Prefs.current.defaultRest
-        ))
-
-        let all = (try? context.fetch(FetchDescriptor<Routine>())) ?? []
-        if useMine, let mine = all.first(where: { $0.source == .mine && $0.programDays > 0 }), mine.programDays != days {
-            Seeder.applyProgram(days, to: mine, context: context)
+        )
+        let routine = Combos.mine(context)
+        if choice != .keep || routine.days.isEmpty {
+            let combo = Combos.make(choice == .auto ? .auto : .builtin, days: days, prefs: prefs, context: context)
+            Combos.apply(combo, to: routine, context: context)
         }
-        let target = useMine
-            ? all.first { $0.source == .mine && !$0.days.isEmpty }
-            : all.first { $0.source == .auto }
-        if let target {
-            for r in all { r.isActive = (r.id == target.id) }
-        }
+        Combos.activate(routine, context: context)
         try? context.save()
 
         if mode == .edit { dismiss() } else { onboarded = true }

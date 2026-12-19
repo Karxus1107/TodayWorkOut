@@ -76,6 +76,8 @@ final class Routine {
     var createdAt: Date
     /// 內建課表的一週練幾天（2–6）；0 代表使用者自己建立的課表
     var programDays: Int = 0
+    /// 目前套用的推薦組合：builtin（內建菜單）或 auto（依目標安排）；空字串視為 builtin
+    var comboKey: String = ""
 
     @Relationship(deleteRule: .cascade, inverse: \DayPlan.routine)
     var days: [DayPlan] = []

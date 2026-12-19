@@ -102,7 +102,8 @@ enum Feeling: String, CaseIterable, Identifiable {
 }
 
 enum RoutineSource: String {
-    case mine, auto
+    /// mine：我的課表；auto：舊版的 App 推薦課表（已改成直接套用到我的課表）；library：菜單庫的自建單日菜單，不會被拿來輪替
+    case mine, auto, library
 }
 
 // MARK: - 設定

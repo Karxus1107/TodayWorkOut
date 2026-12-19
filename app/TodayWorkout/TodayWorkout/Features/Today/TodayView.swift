@@ -153,8 +153,13 @@ struct TodayView: View {
         Card(padding: 20) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("還沒有課表").font(.title3.bold()).foregroundStyle(Theme.text)
-                Text("到「菜單」分頁建立自己的菜單，或使用 App 推薦的課表。").font(.subheadline).foregroundStyle(Theme.sub)
-                Button("幫我自動安排") { AutoPlanner.regenerate(context: context) }
+                Text("到「菜單」分頁建立自己的菜單，或在「App 推薦」挑一個組合。").font(.subheadline).foregroundStyle(Theme.sub)
+                Button("幫我自動安排") {
+                    let mine = Combos.mine(context)
+                    Seeder.applyProgram(Prefs.current.days, to: mine, context: context)
+                    Combos.activate(mine, context: context)
+                    try? context.save()
+                }
                     .buttonStyle(PrimaryButtonStyle())
             }
         }

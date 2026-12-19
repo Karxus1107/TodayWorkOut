@@ -2,16 +2,23 @@ import SwiftUI
 import SwiftData
 
 struct PlansView: View {
-    enum Segment: String, CaseIterable { case mine = "我的課表", auto = "App 推薦" }
+    enum Segment: String, CaseIterable { case mine = "我的課表", recommend = "App 推薦" }
 
     @Environment(\.modelContext) private var context
     @Query(sort: \Routine.createdAt) private var routines: [Routine]
     @State private var segment: Segment = .mine
-    @State private var pendingProgram: Int?
+    @State private var recDays: Int?
+    @State private var pendingCombo: Combo?
+    @State private var showMenuPicker = false
+    @State private var newMenu: DayPlan?
+    @State private var message: String?
     @AppStorage(SettingsKey.daysPerWeek) private var savedDays = 4
 
     private var mine: Routine? { routines.first { $0.source == .mine } }
-    private var auto: Routine? { routines.first { $0.source == .auto } }
+    private var library: Routine? { routines.first { $0.source == .library } }
+    private var days: Int {
+        min(max(recDays ?? savedDays, BuiltInPrograms.range.lowerBound), BuiltInPrograms.range.upperBound)
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,28 +30,8 @@ struct PlansView: View {
                     .pickerStyle(.segmented)
 
                     switch segment {
-                    case .mine:
-                        if let mine {
-                            if mine.programDays > 0 { programPicker(mine) }
-                            routineSection(mine, editable: true)
-                        } else {
-                            Button("建立我的課表") { createMine() }.buttonStyle(PrimaryButtonStyle())
-                        }
-                    case .auto:
-                        if let auto {
-                            routineSection(auto, editable: true)
-                            Button {
-                                AutoPlanner.regenerate(context: context)
-                            } label: {
-                                Label("依目前設定重新安排", systemImage: "wand.and.stars")
-                            }
-                            .buttonStyle(SecondaryButtonStyle())
-                            Text("推薦課表依「我的」分頁中的目標、天數、時間與器材產生。重新安排會覆蓋你對推薦課表的修改。")
-                                .font(.footnote).foregroundStyle(Theme.sub)
-                        } else {
-                            Button("幫我自動安排") { AutoPlanner.regenerate(context: context) }
-                                .buttonStyle(PrimaryButtonStyle())
-                        }
+                    case .mine: mineSection
+                    case .recommend: recommendSection
                     }
                 }
                 .padding(.horizontal, 20)
@@ -63,54 +50,64 @@ struct PlansView: View {
                 }
             }
             .navigationDestination(for: DayPlan.self) { DayPlanEditorView(day: $0) }
-            .confirmationDialog(programConfirmTitle, isPresented: programConfirmShown, titleVisibility: .visible) {
-                if let n = pendingProgram {
-                    Button("改成一週 \(n) 練") { changeProgram(to: n) }
-                }
-                Button("取消", role: .cancel) { pendingProgram = nil }
-            }
-        }
-    }
-
-    // MARK: 一週練幾天
-
-    private func programPicker(_ routine: Routine) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("一週練幾天").font(.headline).foregroundStyle(Theme.text)
-                HStack(spacing: 8) {
-                    ForEach(Array(BuiltInPrograms.range), id: \.self) { n in
-                        Chip(title: "\(n)", selected: routine.programDays == n) {
-                            if routine.programDays != n { pendingProgram = n }
-                        }
-                        .frame(maxWidth: .infinity)
+            .navigationDestination(item: $newMenu) { DayPlanEditorView(day: $0) }
+            .confirmationDialog(comboConfirmTitle, isPresented: comboConfirmShown, titleVisibility: .visible) {
+                if let c = pendingCombo {
+                    Button("套用到我的課表") { use(c, backup: false) }
+                    if !(mine?.days.isEmpty ?? true) {
+                        Button("先把目前每天的菜單存到菜單庫，再套用") { use(c, backup: true) }
                     }
                 }
-                Text("選好天數，App 會照內建菜單排好每天練什麼：\(BuiltInPrograms.summary(routine.programDays))。")
-                    .font(.footnote).foregroundStyle(Theme.sub)
+                Button("取消", role: .cancel) { pendingCombo = nil }
             }
+            .sheet(isPresented: $showMenuPicker) {
+                NavigationStack {
+                    MenuLibraryView { choice in
+                        let n = Combos.addToMine(choice, context: context)
+                        message = "已加到我的課表：\(BuiltInPrograms.shortName(choice.name))（第 \(n) 天）"
+                    }
+                }
+            }
+            .alert(message ?? "", isPresented: messageShown) { Button("好", role: .cancel) {} }
         }
     }
 
-    private var programConfirmShown: Binding<Bool> {
-        Binding(get: { pendingProgram != nil }, set: { if !$0 { pendingProgram = nil } })
-    }
+    // MARK: 我的課表
 
-    private var programConfirmTitle: String {
-        guard let n = pendingProgram else { return "" }
-        return "改成一週 \(n) 練？每天的菜單會照內建課表重排（\(BuiltInPrograms.summary(n))），你對這份課表的修改會被取代，訓練紀錄不受影響。"
-    }
+    @ViewBuilder
+    private var mineSection: some View {
+        if let mine {
+            routineSection(mine)
 
-    private func changeProgram(to n: Int) {
-        guard let mine, mine.programDays > 0 else { return }
-        Seeder.applyProgram(n, to: mine, context: context)
-        savedDays = n
-        pendingProgram = nil
-        try? context.save()
+            Button {
+                addDay(to: mine)
+            } label: {
+                Label("新增空白的一天", systemImage: "plus")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+
+            Button {
+                showMenuPicker = true
+            } label: {
+                Label("從菜單庫加入一天", systemImage: "books.vertical")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("想換一週練幾天或整組課表，到「App 推薦」挑一個組合。")
+                    .font(.footnote).foregroundStyle(Theme.sub)
+                Button("前往 App 推薦") { segment = .recommend }
+                    .font(.footnote.bold())
+                    .foregroundStyle(Theme.accentText)
+                    .frame(minHeight: 44)
+            }
+        } else {
+            Button("建立我的課表") { createMine() }.buttonStyle(PrimaryButtonStyle())
+        }
     }
 
     @ViewBuilder
-    private func routineSection(_ routine: Routine, editable: Bool) -> some View {
+    private func routineSection(_ routine: Routine) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -136,17 +133,19 @@ struct PlansView: View {
                 if routine.isActive && day.weekdays.isEmpty {
                     Button { routine.nextDayIndex = i } label: { Label("設為下一次", systemImage: "forward") }
                 }
+                Button {
+                    Combos.saveToLibrary(day, context: context)
+                    message = "已存到菜單庫：\(day.name)"
+                } label: { Label("存到菜單庫", systemImage: "books.vertical") }
                 Button(role: .destructive) { delete(day, from: routine) } label: { Label("刪除這天", systemImage: "trash") }
             }
         }
 
-        if editable {
-            Button {
-                addDay(to: routine)
-            } label: {
-                Label("新增一天菜單", systemImage: "plus")
-            }
-            .buttonStyle(SecondaryButtonStyle())
+        if routine.days.isEmpty {
+            Text("還沒有任何一天。新增空白的一天，或從菜單庫加入。")
+                .font(.subheadline).foregroundStyle(Theme.sub)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
         }
     }
 
@@ -169,14 +168,134 @@ struct PlansView: View {
         }
     }
 
+    // MARK: App 推薦：先選一週練幾天，再挑組合
+
+    @ViewBuilder
+    private var recommendSection: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("一週想練幾天？").font(.headline).foregroundStyle(Theme.text)
+                HStack(spacing: 8) {
+                    ForEach(Array(BuiltInPrograms.range), id: \.self) { n in
+                        Chip(title: "\(n)", selected: days == n) { recDays = n }
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                Text("先選天數，再從下面挑一個組合，套用後「我的課表」就會換成這組。")
+                    .font(.footnote).foregroundStyle(Theme.sub)
+            }
+        }
+
+        SectionTitle(title: "一週 \(days) 練的組合")
+        ForEach(Combos.all(days: days, prefs: .current, context: context)) { c in
+            comboCard(c)
+        }
+
+        SectionTitle(title: "菜單庫", trailing: "單日菜單")
+        NavigationLink {
+            MenuLibraryView()
+        } label: {
+            Card {
+                HStack(spacing: 12) {
+                    Image(systemName: "books.vertical.fill")
+                        .font(.title2)
+                        .foregroundStyle(Theme.accentText)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.soft, in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("打開菜單庫").font(.headline).foregroundStyle(Theme.text)
+                        Text("\(BuiltInPrograms.presets.count) 組預設・\(library?.days.count ?? 0) 組自建，例如腿日、推日、全身")
+                            .font(.footnote).foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Theme.sub)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+
+        Button {
+            newMenu = Combos.newLibraryMenu(context: context)
+        } label: {
+            Label("自建單日菜單", systemImage: "plus")
+        }
+        .buttonStyle(SecondaryButtonStyle())
+    }
+
+    private func isInUse(_ c: Combo) -> Bool {
+        guard let mine else { return false }
+        let key = mine.comboKey.isEmpty ? Combo.Kind.builtin.rawValue : mine.comboKey
+        return mine.programDays == c.daysPerWeek && key == c.kind.rawValue
+    }
+
+    private func comboCard(_ c: Combo) -> some View {
+        let inUse = isInUse(c)
+        return Card(highlighted: inUse) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(c.title).font(.headline).foregroundStyle(Theme.text)
+                    Spacer()
+                    if inUse { Badge(text: "使用中") }
+                }
+                Text(c.subtitle).font(.footnote).foregroundStyle(Theme.sub)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(c.days.enumerated()), id: \.offset) { i, d in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("DAY \(i + 1)").font(.caption.weight(.heavy)).foregroundStyle(Theme.accentText)
+                            Text(BuiltInPrograms.shortName(d.name)).font(.subheadline.bold()).foregroundStyle(Theme.text)
+                            Text("\(d.parts)・\(d.items.count) 個動作\(weekdayText(d.weekdays))")
+                                .font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
+                        }
+                    }
+                }
+                if inUse {
+                    Button("重新套用到我的課表") { pendingCombo = c }
+                        .buttonStyle(SecondaryButtonStyle())
+                } else {
+                    Button("套用到我的課表") { pendingCombo = c }
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private func weekdayText(_ wds: [Int]) -> String {
+        wds.isEmpty ? "" : "・週" + wds.sorted().map { Fmt.weekdayLabels[$0 - 1] }.joined(separator: "、")
+    }
+
+    private var comboConfirmShown: Binding<Bool> {
+        Binding(get: { pendingCombo != nil }, set: { if !$0 { pendingCombo = nil } })
+    }
+
+    private var comboConfirmTitle: String {
+        guard let c = pendingCombo else { return "" }
+        return "把我的課表換成「\(c.title)」？每天的菜單會換成：\(c.summary)。你對我的課表的修改會被取代，訓練紀錄不受影響。"
+    }
+
+    private var messageShown: Binding<Bool> {
+        Binding(get: { message != nil }, set: { if !$0 { message = nil } })
+    }
+
+    private func use(_ c: Combo, backup: Bool) {
+        let r = Combos.mine(context)
+        if backup { Combos.backup(r, context: context) }
+        Combos.apply(c, to: r, context: context)
+        Combos.activate(r, context: context)
+        savedDays = c.daysPerWeek
+        pendingCombo = nil
+        try? context.save()
+        segment = .mine
+    }
+
+    // MARK: 動作
+
     private func activate(_ routine: Routine) {
-        for r in routines { r.isActive = (r.id == routine.id) }
+        Combos.activate(routine, context: context)
         try? context.save()
     }
 
     private func addDay(to routine: Routine) {
-        let order = (routine.days.map(\.order).max() ?? -1) + 1
-        let day = DayPlan(name: "新菜單", parts: "", order: order)
+        let day = DayPlan(name: "新菜單", parts: "", order: Combos.nextOrder(routine))
         context.insert(day)
         day.routine = routine
         try? context.save()
@@ -191,8 +310,239 @@ struct PlansView: View {
     }
 
     private func createMine() {
-        let r = Routine(name: "我的課表", subtitle: "依順序輪替，練完自動換下一天", source: .mine, isActive: false)
-        context.insert(r)
+        let r = Combos.mine(context)
         addDay(to: r)
+    }
+}
+
+// MARK: - 菜單庫
+
+/// 菜單庫：預設單日菜單＋自建單日菜單。onPick 有值時是「從菜單庫加入一天」的挑選模式（放在 sheet 裡）。
+struct MenuLibraryView: View {
+    var onPick: ((MenuChoice) -> Void)? = nil
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    @State private var filter = "全部"
+    @State private var newMenu: DayPlan?
+    @State private var message: String?
+
+    private static let filters = ["全部"] + MenuType.allCases.filter { $0 != .other }.map(\.rawValue) + ["自建", "預設"]
+
+    private var customs: [DayPlan] { routines.first { $0.source == .library }?.sortedDays ?? [] }
+
+    private func matches(_ name: String, _ parts: String) -> Bool {
+        filter == "全部" || MenuType.of(name, parts: parts).rawValue == filter
+    }
+
+    private var shownCustoms: [DayPlan] {
+        filter == "預設" ? [] : customs.filter { filter == "自建" || matches($0.name, $0.parts) }
+    }
+
+    private var shownPresets: [BuiltInPrograms.Day] {
+        filter == "自建" ? [] : BuiltInPrograms.presets.filter { filter == "預設" || matches($0.name, $0.parts) }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Self.filters, id: \.self) { f in
+                            Chip(title: f, selected: filter == f) { filter = f }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            } footer: {
+                Text(onPick == nil
+                     ? "單日菜單可以加到我的課表（向左滑或長按）。想自己組合就按右上「自建」，用動作庫挑動作。"
+                     : "點一份菜單，就會複製成我的課表的最後一天。")
+            }
+
+            if filter == "全部" || filter == "自建" || !shownCustoms.isEmpty {
+                Section("自建（\(shownCustoms.count)）") {
+                    if shownCustoms.isEmpty {
+                        Text("還沒有自建的單日菜單。在菜單庫按「自建」用動作庫組一份，或在我的課表某一天按「存到菜單庫」。")
+                            .font(.footnote).foregroundStyle(Theme.sub)
+                    }
+                    ForEach(shownCustoms) { d in customRow(d) }
+                }
+            }
+
+            if !shownPresets.isEmpty {
+                Section("預設（\(shownPresets.count)）") {
+                    ForEach(shownPresets, id: \.name) { p in presetRow(p) }
+                }
+            }
+        }
+        .themedList()
+        .navigationTitle(onPick == nil ? "菜單庫" : "從菜單庫加入一天")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if onPick != nil {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        newMenu = Combos.newLibraryMenu(context: context)
+                    } label: {
+                        Label("自建", systemImage: "plus")
+                    }
+                }
+            }
+        }
+        .navigationDestination(item: $newMenu) { DayPlanEditorView(day: $0) }
+        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("好", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private func customRow(_ d: DayPlan) -> some View {
+        let label = rowLabel(name: d.name, meta: "\(d.parts.isEmpty ? "—" : d.parts) · \(d.countLine) · 約 \(d.estimatedMinutes) 分鐘",
+                             preview: d.preview, custom: true)
+        if let onPick {
+            Button {
+                onPick(.custom(d))
+                dismiss()
+            } label: { label }
+        } else {
+            NavigationLink(value: d) { label }
+                .swipeActions(edge: .trailing) {
+                    Button { add(.custom(d)) } label: { Label("加到我的課表", systemImage: "plus") }
+                        .tint(Theme.accent)
+                }
+                .contextMenu {
+                    Button { add(.custom(d)) } label: { Label("加到我的課表", systemImage: "plus") }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func presetRow(_ p: BuiltInPrograms.Day) -> some View {
+        let label = rowLabel(name: p.name, meta: "\(p.parts) · \(p.countLine) · 約 \(p.estimatedMinutes) 分鐘",
+                             preview: p.preview, custom: false)
+        if let onPick {
+            Button {
+                onPick(.preset(p))
+                dismiss()
+            } label: { label }
+        } else {
+            NavigationLink {
+                PresetMenuView(day: p)
+            } label: { label }
+                .swipeActions(edge: .trailing) {
+                    Button { add(.preset(p)) } label: { Label("加到我的課表", systemImage: "plus") }
+                        .tint(Theme.accent)
+                }
+                .contextMenu {
+                    Button { add(.preset(p)) } label: { Label("加到我的課表", systemImage: "plus") }
+                }
+        }
+    }
+
+    private func rowLabel(name: String, meta: String, preview: String, custom: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(name).font(.body.bold()).foregroundStyle(Theme.text)
+                    if custom { Badge(text: "自建") }
+                }
+                Text(meta).font(.caption).foregroundStyle(Theme.sub)
+                if !preview.isEmpty {
+                    Text(preview).font(.caption).foregroundStyle(Theme.sub).lineLimit(1)
+                }
+            }
+            if onPick != nil {
+                Spacer()
+                Text("加入").font(.subheadline.bold()).foregroundStyle(Theme.accentText)
+            }
+        }
+    }
+
+    private func add(_ choice: MenuChoice) {
+        let n = Combos.addToMine(choice, context: context)
+        message = "已加到我的課表：\(BuiltInPrograms.shortName(choice.name))（第 \(n) 天）"
+    }
+}
+
+/// 預設單日菜單的內容：可以加到我的課表，或複製到菜單庫再修改
+struct PresetMenuView: View {
+    let day: BuiltInPrograms.Day
+
+    @Environment(\.modelContext) private var context
+    @Query private var exercises: [Exercise]
+    @State private var detail: Exercise?
+    @State private var copied: DayPlan?
+    @State private var message: String?
+
+    private func exercise(_ key: String) -> Exercise? {
+        exercises.first { $0.key == key && !$0.isCustom }
+    }
+
+    private var typeLine: String {
+        let type = MenuType.of(day.name, parts: day.parts)
+        return "預設單日菜單" + (type == .other ? "" : " · \(type.rawValue)")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(typeLine).font(.footnote.bold()).foregroundStyle(Theme.accentText)
+                    Text(day.name).font(.system(size: 26, weight: .heavy)).foregroundStyle(Theme.text)
+                    Text("\(day.parts) · \(day.countLine) · 約 \(day.estimatedMinutes) 分鐘")
+                        .font(.subheadline).foregroundStyle(Theme.sub)
+                }
+                .listRowBackground(Color.clear)
+            }
+
+            Section("動作") {
+                ForEach(Array(day.items.enumerated()), id: \.offset) { i, it in
+                    Button {
+                        detail = exercise(it.key)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text("\(i + 1)").font(.subheadline.bold()).foregroundStyle(Theme.sub).frame(width: 22)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ExerciseCatalog.names[it.key] ?? it.key).foregroundStyle(Theme.text)
+                                Text("\(it.sets) 組 × \(repText(it)) 下 · 休息 \(it.rest) 秒")
+                                    .font(.caption).foregroundStyle(Theme.sub)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section {
+                Button {
+                    let n = Combos.addToMine(.preset(day), context: context)
+                    message = "已加到我的課表：\(BuiltInPrograms.shortName(day.name))（第 \(n) 天）"
+                } label: {
+                    Label("加到我的課表", systemImage: "plus.circle.fill")
+                }
+                Button {
+                    copied = Combos.copyToLibrary(preset: day, context: context)
+                } label: {
+                    Label("複製成自建菜單再修改", systemImage: "doc.on.doc")
+                }
+            }
+        }
+        .themedList()
+        .navigationTitle(BuiltInPrograms.shortName(day.name))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $copied) { DayPlanEditorView(day: $0) }
+        .sheet(item: $detail) { ExerciseDetailView(exercise: $0).presentationDetents([.large]) }
+        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("好", role: .cancel) {}
+        }
+    }
+
+    private func repText(_ it: BuiltInPrograms.Item) -> String {
+        it.min == it.max ? "\(it.min)" : "\(it.min)–\(it.max)"
     }
 }

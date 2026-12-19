@@ -25,6 +25,9 @@ private func x(_ key: String, _ name: String, _ en: String, _ part: BodyPart, _ 
 enum ExerciseCatalog {
     static let all: [CatalogEntry] = chest + back + shoulders + legs + arms + core
 
+    /// 內建動作的中文名，給菜單庫預覽用
+    static let names: [String: String] = Dictionary(all.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
+
     static let order: [String: Int] = {
         var d: [String: Int] = [:]
         for (i, e) in all.enumerated() { d[e.key] = i }
@@ -357,6 +360,21 @@ enum BuiltInPrograms {
 
     static let range = 2...6
 
+    /// 菜單庫的預設單日菜單：取自各天數的內建課表（以一週 4 練為基底排前面），同名只留一份，再依類型排序
+    static let presets: [Day] = {
+        var seen = Set<String>()
+        var out: [Day] = []
+        for n in [4, 5, 6, 3, 2] {
+            for d in program(n).days where !seen.contains(d.name) {
+                seen.insert(d.name)
+                out.append(d)
+            }
+        }
+        return out.enumerated()
+            .sorted { (MenuType.of($0.element.name).rank, $0.offset) < (MenuType.of($1.element.name).rank, $1.offset) }
+            .map(\.element)
+    }()
+
     /// 菜單名稱去掉英文，例如「推日 B Push」→「推日 B」
     static func shortName(_ name: String) -> String {
         name.replacingOccurrences(of: "\\s+[A-Za-z]{2,}[A-Za-z +]*$", with: "", options: .regularExpression)
@@ -483,4 +501,37 @@ enum BuiltInPrograms {
         Program(daysPerWeek: 5, subtitle: "推、拉、腿、上半身、腿＋腹輪替，建議練完腿日休一天", days: [day5, day6, day7, day2, day8]),
         Program(daysPerWeek: 6, subtitle: "推、拉、腿各練兩次，每個部位一週練兩次", days: [day5, day6, day7, day9, day10, day8])
     ]
+}
+
+/// 菜單庫裡單日菜單的類型（依名稱，其次依部位判斷）
+enum MenuType: String, CaseIterable, Identifiable {
+    case push = "推", pull = "拉", legs = "腿", upper = "上半身", full = "全身", other = "其他"
+
+    var id: String { rawValue }
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 99 }
+
+    static func of(_ name: String, parts: String = "") -> MenuType {
+        for s in [name, parts] {
+            if s.contains("推") { return .push }
+            if s.contains("拉") { return .pull }
+            if s.contains("上半身") { return .upper }
+            if s.contains("腿") || s.contains("下半身") { return .legs }
+            if s.contains("全身") { return .full }
+        }
+        return .other
+    }
+}
+
+extension BuiltInPrograms.Day {
+    var totalSets: Int { items.reduce(0) { $0 + $1.sets } }
+    var countLine: String { "\(items.count) 個動作・\(totalSets) 組" }
+    var estimatedMinutes: Int {
+        let seconds = items.reduce(0) { $0 + $1.sets * (45 + $1.rest) }
+        return max(5, Int((Double(seconds) / 60 / 5).rounded()) * 5)
+    }
+    var preview: String {
+        let names = items.compactMap { ExerciseCatalog.names[$0.key] }
+        let head = names.prefix(3).joined(separator: "、")
+        return names.count > 3 ? head + "…" : head
+    }
 }

@@ -2,7 +2,7 @@
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS } from './data.js';
 
-const APP_VERSION = '1.1.0（網頁版）';
+const APP_VERSION = '1.2.0（網頁版）';
 const STORE_KEY = 'todayWorkout.v1';
 
 // ============================================================
@@ -72,7 +72,7 @@ const wText = (kg, u = unit()) => `${num(disp(kg, u))} ${u}`;
 // ============================================================
 function defaults() {
   return {
-    v: 2,
+    v: 3,
     settings: {
       onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
       appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, hideInstallTip: false
@@ -117,43 +117,131 @@ function exIcon(e) {
   }
 }
 
-// ---------- 內建課表（一週 2–6 練） ----------
+// ---------- 內建課表（一週 2–6 練）與推薦組合 ----------
 const programOf = (n) => BUILTIN_PROGRAMS[clamp(n || 4, 2, 6)];
-const programDays = (n) => programOf(n).days.map((d) => ({
-  id: uid(), name: d.name, parts: d.parts, weekdays: [],
-  items: d.items.map((it) => ({ id: uid(), ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
-}));
 const shortDayName = (name) => name.replace(/\s+[A-Za-z]{2,}[A-Za-z +]*$/, '');
 const programSummary = (n) => programOf(n).days.map((d) => shortDayName(d.name)).join('、');
-/** 把內建課表改成一週 n 練：重排每天的菜單，從第 1 天開始 */
-function applyProgram(r, n) {
+const copyItems = (items) => items.map((it) => ({ id: uid(), ex: it.ex ?? it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }));
+const copyDay = (d, extra = {}) => ({ id: uid(), name: d.name, parts: d.parts || '', weekdays: [...(d.weekdays || [])], items: copyItems(d.items), ...extra });
+
+/** 推薦組合：key 為 builtin（內建菜單）或 auto（依目標自動安排） */
+function comboOf(key, n, prefs = S.settings) {
+  n = clamp(+n || 4, 2, 6);
+  if (key === 'auto') return autoCombo(n, prefs);
   const p = programOf(n);
-  Object.assign(r, { program: clamp(n, 2, 6), name: p.name, subtitle: p.subtitle, days: programDays(n), next: 0 });
+  return {
+    key: 'builtin', n, title: `內建菜單・${p.name}`, name: p.name, subtitle: p.subtitle,
+    days: p.days.map((d) => ({ name: d.name, parts: d.parts, weekdays: [], items: d.items }))
+  };
+}
+const combosFor = (n) => [comboOf('builtin', n), comboOf('auto', n)];
+const comboSummary = (c) => c.days.map((d) => shortDayName(d.name)).join('、');
+/** 把推薦組合放進課表（通常是我的課表）：每天的菜單換成這組，從第 1 天開始 */
+function applyCombo(r, c) {
+  Object.assign(r, { program: c.n, rec: c.key, name: c.name, subtitle: c.subtitle, days: c.days.map((d) => copyDay(d)), next: 0 });
   if (S.today) S.today.overrideDayId = null;
+}
+function applyProgram(r, n) { applyCombo(r, comboOf('builtin', n)); }
+
+function mineRoutine() {
+  let r = S.routines.find((x) => x.source === 'mine');
+  if (!r) {
+    r = { id: uid(), name: '我的課表', subtitle: '依順序輪替，練完自動換下一天', source: 'mine', active: false, next: 0, created: Date.now(), days: [] };
+    S.routines.push(r);
+  }
+  return r;
+}
+const activateOnly = (r) => S.routines.forEach((x) => { x.active = x === r; });
+
+// ---------- 菜單庫（單日菜單：預設＋自建） ----------
+const MENU_TYPES = ['推', '拉', '腿', '上半身', '全身'];
+function menuType(name, parts = '') {
+  for (const s of [String(name || ''), String(parts || '')]) {
+    if (s.includes('推')) return '推';
+    if (s.includes('拉')) return '拉';
+    if (s.includes('上半身')) return '上半身';
+    if (s.includes('腿') || s.includes('下半身')) return '腿';
+    if (s.includes('全身')) return '全身';
+  }
+  return '';
+}
+/** 預設單日菜單：取自各天數的內建課表，同名只留一份 */
+const PRESET_MENUS = (() => {
+  const seen = new Map();
+  for (const n of [4, 5, 6, 3, 2]) for (const d of BUILTIN_PROGRAMS[n].days) if (!seen.has(d.name)) seen.set(d.name, d); // 以一週 4 練為基底排前面
+  return [...seen.values()].map((d, i) => ({
+    id: `preset-${i + 1}`, preset: true, name: d.name, parts: d.parts, weekdays: [], type: menuType(d.name),
+    items: d.items.map((it, j) => ({ id: `preset-${i + 1}-${j}`, ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
+  })).sort((a, b) => MENU_TYPES.indexOf(a.type) - MENU_TYPES.indexOf(b.type));
+})();
+/** 自建單日菜單存在一份 source 為 library 的課表裡（不會被拿來輪替） */
+function libraryOf(state = S) {
+  let r = state.routines.find((x) => x.source === 'library');
+  if (!r) {
+    r = { id: uid(), name: '菜單庫', subtitle: '自建單日菜單', source: 'library', active: false, next: 0, created: Date.now(), days: [] };
+    state.routines.push(r);
+  }
+  return r;
+}
+const libraryMenus = () => S.routines.find((x) => x.source === 'library')?.days || [];
+const menuById = (id) => PRESET_MENUS.find((m) => m.id === id) || libraryMenus().find((m) => m.id === id) || null;
+function menusFiltered(f) {
+  const ok = (m) => f === '全部' || menuType(m.name, m.parts) === f;
+  return { mine: f === '預設' ? [] : libraryMenus().filter((m) => f === '自建' || ok(m)), preset: f === '自建' ? [] : PRESET_MENUS.filter((m) => f === '預設' || ok(m)) };
+}
+/** 把一份單日菜單複製成我的課表的最後一天 */
+function addMenuToMine(m) {
+  const r = mineRoutine();
+  const day = copyDay(m, { weekdays: [] });
+  r.days.push(day);
+  if (!S.routines.some((x) => x.active && x.days.length)) activateOnly(r);
+  return { r, day };
+}
+/** 把課表目前每天的菜單備份到菜單庫 */
+function backupToLibrary(r, state = S) {
+  const lib = libraryOf(state);
+  for (const d of r.days) lib.days.push(copyDay(d, { weekdays: [] }));
 }
 
 function seed() {
-  const n = clamp(S.settings.days || 4, 2, 6);
-  const r = { id: uid(), source: 'mine', active: true, created: Date.now() };
-  applyProgram(r, n);
-  S.routines.push(r);
-  regenerateAuto();
+  const r = mineRoutine();
+  r.active = true;
+  applyProgram(r, clamp(S.settings.days || 4, 2, 6));
 }
 
-/** 舊資料升級：v1 的「一週 4 練」標成內建課表，並在拉日補上腹肌（只做一次） */
+/**
+ * 舊資料升級（各只做一次）
+ * v2：v1 的「一週 4 練」標成內建課表，並在拉日補上腹肌
+ * v3：推薦組合改成直接放進我的課表；原本正在用的「App 推薦」課表搬進我的課表，
+ *     我的課表原本每天的菜單先備份到菜單庫，訓練紀錄不動
+ */
 function migrate(state) {
-  if ((state.v || 1) >= 2) return state;
-  const r = state.routines.find((x) => x.source === 'mine' && x.name === '一週 4 練' && !x.program);
-  if (r) {
-    r.program = 4;
-    r.subtitle = BUILTIN_PROGRAMS[4].subtitle;
-    const pull = r.days.find((d) => d.name === '拉日 Pull');
-    if (pull && !pull.items.some((it) => it.ex === 'hanging_leg_raise')) {
-      pull.items.push({ id: uid(), ex: 'hanging_leg_raise', sets: 3, min: 10, max: 15, rest: 60 });
-      if (pull.parts === '背・二頭') pull.parts = '背・二頭・腹';
+  if ((state.v || 1) < 2) {
+    const r = state.routines.find((x) => x.source === 'mine' && x.name === '一週 4 練' && !x.program);
+    if (r) {
+      r.program = 4;
+      r.subtitle = BUILTIN_PROGRAMS[4].subtitle;
+      const pull = r.days.find((d) => d.name === '拉日 Pull');
+      if (pull && !pull.items.some((it) => it.ex === 'hanging_leg_raise')) {
+        pull.items.push({ id: uid(), ex: 'hanging_leg_raise', sets: 3, min: 10, max: 15, rest: 60 });
+        if (pull.parts === '背・二頭') pull.parts = '背・二頭・腹';
+      }
     }
+    state.v = 2;
   }
-  state.v = 2;
+  if (state.v < 3) {
+    const auto = state.routines.find((x) => x.source === 'auto' && x.active && x.days.length);
+    if (auto) {
+      let mine = state.routines.find((x) => x.source === 'mine');
+      if (mine && mine.days.length) backupToLibrary(mine, state);
+      if (!mine) { mine = { id: uid(), source: 'mine', created: Date.now() }; state.routines.push(mine); }
+      // 直接沿用原本的每一天（id 不變），今天的調整與進行中的訓練都還對得上
+      Object.assign(mine, { name: auto.name, subtitle: auto.subtitle, days: auto.days, next: auto.next || 0, program: clamp(auto.days.length, 2, 6), rec: 'auto' });
+      state.routines = state.routines.filter((x) => x !== auto);
+      state.routines.forEach((x) => { x.active = x === mine; });
+    }
+    state.v = 3;
+  }
   return state;
 }
 
@@ -281,26 +369,18 @@ function prescription(goal, level, index) {
   return { sets: p[0], min: p[1], max: p[2], rest: p[3] };
 }
 
-function regenerateAuto(prefs = S.settings) {
-  const old = S.routines.filter((r) => r.source === 'auto');
-  const wasActive = old.some((r) => r.active);
-  S.routines = S.routines.filter((r) => r.source !== 'auto');
-
+/** 依目標、經驗、時間與器材自動安排一週 n 練（只產生內容，套用時才放進我的課表） */
+function autoCombo(n, prefs = S.settings) {
   const allowed = ACCESS[prefs.equipment]?.[2] || EQUIPS;
   const pool = BUILTINS.filter((e) => allowed.includes(e.equipment));
   const bySlot = {};
   for (const e of pool) (bySlot[slotOf(e)] ||= []).push(e);
 
-  const [split, tpl] = templates(prefs.days, prefs.level);
-  const wds = autoWeekdays(prefs.days);
+  const [split, tpl] = templates(n, prefs.level);
+  const wds = autoWeekdays(n);
   const count = exerciseCount(prefs.minutes);
-  const routine = {
-    id: uid(), name: `${split}・一週 ${tpl.length} 練`,
-    subtitle: `依你的目標「${GOALS[prefs.goal][0]}」、每次 ${prefs.minutes} 分鐘、${ACCESS[prefs.equipment][0]}安排`,
-    source: 'auto', active: wasActive, next: 0, created: Date.now(), days: []
-  };
-  tpl.forEach((t, i) => {
-    const day = { id: uid(), name: t.name, parts: t.parts, weekdays: wds[i] || [], items: [] };
+  const days = tpl.map((t, i) => {
+    const day = { name: t.name, parts: t.parts, weekdays: wds[i] || [], items: [] };
     const used = new Set();
     for (const s of t.slots) {
       if (day.items.length >= count) break;
@@ -311,13 +391,14 @@ function regenerateAuto(prefs = S.settings) {
       if (!pick) continue;
       used.add(pick.key);
       const p = prescription(prefs.goal, prefs.level, day.items.length);
-      day.items.push({ id: uid(), ex: pick.id, sets: p.sets, min: p.min, max: p.max, rest: p.rest });
+      day.items.push({ ex: pick.id, sets: p.sets, min: p.min, max: p.max, rest: p.rest });
     }
-    routine.days.push(day);
+    return day;
   });
-  S.routines.push(routine);
-  const hasMine = S.routines.some((r) => r.source === 'mine' && r.active && r.days.length);
-  if (!hasMine) { S.routines.forEach((r) => { r.active = false; }); routine.active = true; }
+  return {
+    key: 'auto', n, title: `依你的目標安排・${split}`, name: `${split}・一週 ${tpl.length} 練`,
+    subtitle: `依你的目標「${GOALS[prefs.goal][0]}」、每次 ${prefs.minutes} 分鐘、${ACCESS[prefs.equipment][0]}安排`, days
+  };
 }
 
 // ---------- 進度與加重 ----------
@@ -355,7 +436,7 @@ function groups(s) {
 // 畫面狀態（不存檔）
 // ============================================================
 const ui = {
-  plansSeg: 'mine', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null,
+  plansSeg: 'mine', recDays: null, menuFilter: '全部', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null,
   ob: null, picker: null, sheet: null, lastRoute: ''
 };
 
@@ -393,11 +474,11 @@ function go(path) { location.hash = '#/' + path; }
 function render() {
   if (!S.settings.onboarded && route().name !== 'onboarding') { ui.ob = null; go('onboarding'); return; }
   const r = route();
-  const tabRoutes = { today: 'today', plans: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', me: 'me' };
+  const tabRoutes = { today: 'today', plans: 'plans', menus: 'plans', menu: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', me: 'me' };
   const fullscreen = ['workout', 'summary', 'onboarding'].includes(r.name);
   document.body.classList.toggle('no-tabs', fullscreen);
   const views = {
-    today: vToday, plans: vPlans, day: vDayEditor, item: vItemEditor, library: vLibrary, ex: vExercise, 'custom-new': vCustomForm,
+    today: vToday, plans: vPlans, menus: vMenus, menu: vMenuPreset, day: vDayEditor, item: vItemEditor, library: vLibrary, ex: vExercise, 'custom-new': vCustomForm,
     history: vHistory, session: vSession, prs: vPRList, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
   };
   const fn = views[r.name] || vToday;
@@ -722,24 +803,16 @@ function bestText(sets) {
 // ============================================================
 function vPlans() {
   const mine = S.routines.find((r) => r.source === 'mine');
-  const auto = S.routines.find((r) => r.source === 'auto');
   let h = topbar({ title: '', right: `<button class="navbtn" data-a="go" data-to="library">📚 動作庫</button>` });
   h += `<h1 class="big-title">菜單</h1>`;
   h += `<div class="seg" style="margin-bottom:14px">${[['mine', '我的課表'], ['auto', 'App 推薦']].map(([k, t]) =>
     `<button data-a="plansSeg" data-v="${k}" aria-pressed="${ui.plansSeg === k}">${t}</button>`).join('')}</div>`;
-  if (ui.plansSeg === 'mine') {
-    if (mine?.program) {
-      h += `<div class="card stack"><h2 class="h-s">一週練幾天</h2>
-        <div class="chips fill">${PROGRAM_DAYS.map((n) => `<button class="chip" data-a="setProgram" data-n="${n}" aria-pressed="${mine.program === n}">${n}</button>`).join('')}</div>
-        <div class="foot">選好天數，App 會照內建菜單排好每天練什麼：${esc(programSummary(mine.program))}。</div></div>`;
-    }
-    h += mine ? routineSection(mine) : `<button class="btn" data-a="createMine">建立我的課表</button>`;
-  } else if (auto) {
-    h += routineSection(auto) + `<button class="btn secondary" data-a="regenAuto">✨ 依目前設定重新安排</button>
-      <p class="foot">推薦課表依「我的」分頁中的目標、天數、時間與器材產生。重新安排會覆蓋你對推薦課表的修改。</p>`;
-  } else {
-    h += `<button class="btn" data-a="autoPlan">幫我自動安排</button>`;
-  }
+  if (ui.plansSeg !== 'mine') return h + recommendSection();
+  if (!mine) return h + `<button class="btn" data-a="createMine">建立我的課表</button>`;
+  h += routineSection(mine);
+  h += `<button class="btn secondary" data-a="addDay" data-id="${mine.id}">＋ 新增空白的一天</button><div class="mt8"></div>
+    <button class="btn secondary" data-a="menuPicker">📚 從菜單庫加入一天</button>
+    <p class="foot mt8">想換一週練幾天或整組課表，到「App 推薦」挑一個組合。<button class="link" data-a="plansSeg" data-v="auto">前往 App 推薦</button></p>`;
   return h;
 }
 function routineSection(r) {
@@ -754,20 +827,102 @@ function routineSection(r) {
       <div class="row mt8"><div class="grow"><div class="h-s">${esc(d.name)}</div><div class="foot">${esc(d.parts || '—')} · ${dayCountLine(d)} · 約 ${dayMinutes(d)} 分鐘</div>
       ${d.items.length ? `<div class="small sub mt8">${esc(dayPreview(d))}</div>` : ''}</div><span class="chev">${ICON.chev}</span></div></button>`;
   });
-  h += `<button class="btn secondary" data-a="addDay" data-id="${r.id}">＋ 新增一天菜單</button><div class="mt8"></div>`;
+  if (!r.days.length) h += `<div class="empty">還沒有任何一天。新增空白的一天，或從菜單庫加入。</div>`;
   return h;
+}
+
+// ---------- App 推薦：先選一週練幾天，再挑組合 ----------
+function recommendSection() {
+  const n = clamp(ui.recDays || S.settings.days || 4, 2, 6);
+  const mine = S.routines.find((r) => r.source === 'mine');
+  let h = `<div class="card stack"><h2 class="h-s">一週想練幾天？</h2>
+    <div class="chips fill">${PROGRAM_DAYS.map((k) => `<button class="chip" data-a="recDays" data-n="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}</div>
+    <div class="foot">先選天數，再從下面挑一個組合，套用後「我的課表」就會換成這組。</div></div>`;
+  h += `<div class="section-title"><h2>一週 ${n} 練的組合</h2></div>`;
+  for (const c of combosFor(n)) {
+    const inUse = mine?.program === n && (mine.rec || 'builtin') === c.key;
+    h += `<div class="card stack ${inUse ? 'hl' : ''}">
+      <div class="row between"><h2 class="h-s">${esc(c.title)}</h2>${inUse ? '<span class="badge">使用中</span>' : ''}</div>
+      <div class="foot">${esc(c.subtitle)}</div>
+      <div class="combo-days">${c.days.map((d, i) => `<div class="small"><b>DAY ${i + 1}</b>　${esc(shortDayName(d.name))}<span class="sub">・${esc(d.parts)}・${d.items.length} 個動作${d.weekdays.length ? `・週${d.weekdays.map((w) => WD[w - 1]).join('、')}` : ''}</span></div>`).join('')}</div>
+      <button class="btn ${inUse ? 'secondary' : ''}" data-a="useCombo" data-key="${c.key}" data-n="${n}">${inUse ? '重新套用到我的課表' : '套用到我的課表'}</button></div>`;
+  }
+  h += `<div class="section-title"><h2>菜單庫</h2><span class="small sub">單日菜單</span></div>
+    <button class="card row" style="width:100%;text-align:left" data-a="go" data-to="menus"><span class="ex-icon">📚</span>
+      <div class="grow"><div class="h-s">打開菜單庫</div><div class="foot">${PRESET_MENUS.length} 組預設・${libraryMenus().length} 組自建，例如腿日、推日、全身</div></div><span class="chev">${ICON.chev}</span></button>
+    <button class="btn secondary" data-a="newMenu">＋ 自建單日菜單</button><div class="mt8"></div>`;
+  return h;
+}
+
+// ---------- 菜單庫 ----------
+const MENU_FILTERS = ['全部', ...MENU_TYPES, '自建', '預設'];
+const menuMeta = (m) => `${esc(m.parts || '—')} · ${dayCountLine(m)} · 約 ${dayMinutes(m)} 分鐘`;
+function menuRows(list, { pick = false } = {}) {
+  const lib = libraryMenus().length ? S.routines.find((x) => x.source === 'library') : null;
+  return list.map((m) => {
+    const to = m.preset ? `menu/${m.id}` : `day/${lib?.id}/${m.id}`;
+    const body = `<div class="name">${esc(m.name)} ${m.preset ? '' : '<span class="badge">自建</span>'}</div><div class="meta">${menuMeta(m)}</div>
+      ${m.items.length ? `<div class="meta">${esc(dayPreview(m))}</div>` : ''}`;
+    return pick
+      ? `<button class="item" data-a="addMenu" data-id="${esc(m.id)}" data-from="picker"><div class="grow">${body}</div><span class="accent" style="font-weight:700">加入</span></button>`
+      : `<div class="item"><button class="grow" style="text-align:left" data-a="go" data-to="${esc(to)}">${body}</button>
+        <button class="icon-btn" data-a="addMenu" data-id="${esc(m.id)}" aria-label="加到我的課表" style="font-size:22px;font-weight:700">＋</button></div>`;
+  }).join('');
+}
+function menuListHTML(f, opts) {
+  const { mine, preset } = menusFiltered(f);
+  let h = '';
+  if (f === '全部' || f === '自建' || mine.length) {
+    h += `<div class="group-label">自建（${mine.length}）</div>`;
+    h += mine.length ? `<div class="card p0 list">${menuRows(mine, opts)}</div>`
+      : `<div class="card foot">還沒有自建的單日菜單。按「＋ 自建」用動作庫組一份，或在我的課表某一天按「存到菜單庫」。</div>`;
+  }
+  if (preset.length) h += `<div class="group-label">預設（${preset.length}）</div><div class="card p0 list">${menuRows(preset, opts)}</div>`;
+  if (!h) h = '<div class="empty">沒有符合的菜單</div>';
+  return h;
+}
+const menuChips = (action) => `<div class="chips scroll">${MENU_FILTERS.map((f) =>
+  `<button class="chip" data-a="${action}" data-v="${f}" aria-pressed="${(ui.menuFilter || '全部') === f}">${f}</button>`).join('')}</div>`;
+function vMenus() {
+  return topbar({ left: backBtn('plans', '菜單'), title: '菜單庫', right: `<button class="navbtn" data-a="newMenu">＋ 自建</button>` }) +
+    `<p class="foot" style="margin:0 4px 10px">單日菜單可以直接加到我的課表（按右側 ＋）。想自己組合就按「自建」，用動作庫挑動作。</p>
+    ${menuChips('menuFilter')}<div id="menu-list" class="mt8">${menuListHTML(ui.menuFilter || '全部')}</div>`;
+}
+function vMenuPreset(id) {
+  const m = PRESET_MENUS.find((x) => x.id === id);
+  if (!m) { go('menus'); return null; }
+  return topbar({ left: backBtn('menus', '菜單庫'), title: '' }) +
+    `<div class="kicker">預設單日菜單${m.type ? ' · ' + esc(m.type) : ''}</div><h1 class="h-xl">${esc(m.name)}</h1>
+    <div class="foot">${menuMeta(m)}</div>
+    <div class="card p0 list mt16">${m.items.map((it, i) => {
+      const ex = exById(it.ex);
+      return `<button class="item" data-a="exSheet" data-id="${esc(it.ex)}"><span class="num-dot">${i + 1}</span>
+        <div class="grow" style="text-align:left"><div class="name">${esc(ex?.name || it.ex)}</div><div class="meta">${planText(it)} · 休息 ${it.rest} 秒</div></div></button>`;
+    }).join('')}</div>
+    <button class="btn mt16" data-a="addMenu" data-id="${esc(m.id)}">加到我的課表</button><div class="mt8"></div>
+    <button class="btn secondary" data-a="copyPreset" data-id="${esc(m.id)}">複製成自建菜單再修改</button>`;
+}
+function openMenuPicker() {
+  openSheet({
+    title: '從菜單庫加入一天', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+    body: `${menuChips('menuPickFilter')}<div id="menu-pick-list" class="mt8">${menuListHTML(ui.menuFilter || '全部', { pick: true })}</div>`
+  });
 }
 
 function vDayEditor(rid, did) {
   const { r, d } = findDay(rid, did);
   if (!d) { go('plans'); return null; }
-  let h = topbar({ left: backBtn('plans', '菜單'), title: esc(d.name || '菜單') });
+  const lib = r.source === 'library';
+  let h = topbar({ left: lib ? backBtn('menus', '菜單庫') : backBtn('plans', '菜單'), title: esc(d.name || '菜單') });
+  if (lib) h += `<div class="kicker" style="margin:0 4px">菜單庫・自建單日菜單</div>`;
   h += `<div class="group-label">基本資料</div><div class="form-group">
-    <label class="fr"><span>名稱</span><input class="bare" value="${esc(d.name)}" placeholder="菜單名稱" data-in="dayName" data-rid="${rid}" data-did="${did}"></label>
+    <label class="fr"><span>名稱</span><input class="bare" value="${esc(d.name)}" placeholder="菜單名稱，例如：腿日" data-in="dayName" data-rid="${rid}" data-did="${did}"></label>
     <label class="fr"><span>部位</span><input class="bare" value="${esc(d.parts)}" placeholder="例如：胸・肩・三頭" data-in="dayParts" data-rid="${rid}" data-did="${did}"></label></div>`;
-  h += `<div class="group-label">排在星期幾</div><div class="form-group"><div class="wd-row">${WD.map((w, i) =>
-    `<button data-a="toggleWd" data-rid="${rid}" data-did="${did}" data-w="${i + 1}" aria-pressed="${d.weekdays.includes(i + 1)}">${w}</button>`).join('')}</div></div>
-    <div class="group-foot">不選代表依順序輪替；有選的話，當天就會練這份菜單。</div>`;
+  if (!lib) {
+    h += `<div class="group-label">排在星期幾</div><div class="form-group"><div class="wd-row">${WD.map((w, i) =>
+      `<button data-a="toggleWd" data-rid="${rid}" data-did="${did}" data-w="${i + 1}" aria-pressed="${d.weekdays.includes(i + 1)}">${w}</button>`).join('')}</div></div>
+      <div class="group-foot">不選代表依順序輪替；有選的話，當天就會練這份菜單。</div>`;
+  }
   h += `<div class="group-label">動作（${d.items.length} 個・${daySets(d)} 組・約 ${dayMinutes(d)} 分鐘）</div><div class="card p0 list">`;
   d.items.forEach((it, i) => {
     const ex = exById(it.ex);
@@ -776,10 +931,18 @@ function vDayEditor(rid, did) {
       <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="-1" aria-label="往上移" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button>
       <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="1" aria-label="往下移" ${i === d.items.length - 1 ? 'disabled style="opacity:.3"' : ''}>${ICON.down}</button></div>`;
   });
-  h += `<button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-rid="${rid}" data-did="${did}">＋ 新增動作</button></div>`;
+  h += `<button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-rid="${rid}" data-did="${did}">＋ 從動作庫加入動作</button></div>`;
+  if (lib) {
+    h += `<div class="group-foot">這份菜單存在菜單庫，修改會自動儲存。加到我的課表時會複製一份過去。</div>
+      <button class="btn mt16" data-a="addMenu" data-id="${did}">加到我的課表</button><div class="mt8"></div>
+      <button class="btn secondary danger" data-a="deleteDay" data-rid="${rid}" data-did="${did}">刪除這份菜單</button>`;
+    return h;
+  }
   if (r.active && !d.weekdays.length && nextDay(r)?.id !== d.id) {
     h += `<button class="btn secondary" data-a="setNext" data-rid="${rid}" data-did="${did}">設為下一次要練的菜單</button><div class="mt8"></div>`;
   }
+  h += `<button class="btn secondary" data-a="saveToLibrary" data-rid="${rid}" data-did="${did}">📚 存到菜單庫</button>
+    <div class="group-foot">存到菜單庫之後，之後可以在「App 推薦 → 菜單庫」找到，再加回任何一天。</div><div class="mt8"></div>`;
   h += `<button class="btn secondary danger" data-a="deleteDay" data-rid="${rid}" data-did="${did}">刪除這天</button>`;
   return h;
 }
@@ -1025,7 +1188,7 @@ function vOnboarding(mode) {
   const edit = mode === 'edit';
   if (!ui.ob) {
     const st = S.settings;
-    ui.ob = { step: 0, goal: st.goal, level: st.level, days: st.days, minutes: [30, 45, 60].includes(st.minutes) ? st.minutes : 60, equipment: st.equipment, useMine: edit ? activeRoutine()?.source !== 'auto' : true };
+    ui.ob = { step: 0, goal: st.goal, level: st.level, days: st.days, minutes: [30, 45, 60].includes(st.minutes) ? st.minutes : 60, equipment: st.equipment, rec: edit ? 'keep' : 'builtin' };
   }
   const o = ui.ob;
   const opt = (field, val, title, desc) => `<button class="option" data-a="ob" data-f="${field}" data-v="${val}" aria-pressed="${String(o[field]) === String(val)}"><div class="t">${title}</div>${desc ? `<div class="d">${desc}</div>` : ''}</button>`;
@@ -1040,31 +1203,26 @@ function vOnboarding(mode) {
       <h2 class="h-s mt16">經驗等級</h2><div class="options mt8">${Object.entries(LEVELS).map(([k, [t]]) => opt('level', k, t)).join('')}</div>
       <h2 class="h-s mt16">可用器材</h2><div class="options mt8">${Object.entries(ACCESS).map(([k, [t, d]]) => opt('equipment', k, t, d)).join('')}</div>`;
   } else {
-    body = `<h1 class="h-xl">今天練什麼，<br>要照哪份課表？</h1><p class="sub">兩份都會保留，之後可在「菜單」分頁切換。</p>
-      <div class="options mt16">${opt('useMine', 'true', `我的課表（一週 ${o.days} 練）`, mineObDesc(o.days, edit))}
-      ${opt('useMine', 'false', 'App 自動安排', `依你剛剛選的目標、${o.days} 天、${o.minutes} 分鐘、${ACCESS[o.equipment][0]}產生`)}</div>`;
+    const mine = S.routines.find((r) => r.source === 'mine');
+    body = `<h1 class="h-xl">一週 ${o.days} 練，<br>要照哪個組合？</h1><p class="sub">選好的組合會放進「我的課表」，之後可以在「菜單 → App 推薦」換。</p>
+      <div class="options mt16">${edit && mine?.days.length ? opt('rec', 'keep', '維持目前的我的課表', `目前：${esc(mine.name)}，${mine.days.length} 天`) : ''}
+      ${opt('rec', 'builtin', `內建菜單・一週 ${o.days} 練`, `${programSummary(o.days)}，依順序輪替`)}
+      ${opt('rec', 'auto', '依你的目標安排', `依你剛剛選的目標、${o.days} 天、${o.minutes} 分鐘、${ACCESS[o.equipment][0]}產生`)}</div>
+      ${edit && o.rec !== 'keep' && mine?.days.length ? '<p class="foot mt8">我的課表每天的菜單會換成這組，你對它的修改會被取代，訓練紀錄不受影響。</p>' : ''}`;
   }
   const left = o.step > 0 ? `<button class="navbtn" data-a="obStep" data-d="-1">${ICON.back}<span>上一步</span></button>` : edit ? `<button class="navbtn" data-a="obCancel">取消</button>` : '';
   return topbar({ left, right: `<span class="sub small" style="font-weight:700">${o.step + 1} / 3</span>` }) + body +
     `<div class="mt16" style="padding-top:8px"><button class="btn" data-a="${o.step < 2 ? 'obStep' : 'obFinish'}" data-d="1" data-edit="${edit}">${o.step < 2 ? '下一步' : edit ? '儲存' : '開始使用'}</button>
     ${o.step === 0 && !edit ? `<button class="link" style="width:100%;justify-content:center" data-a="obQuick">我有自己的課表，直接使用</button>` : ''}</div>`;
 }
-function mineObDesc(n, edit) {
-  const mine = S.routines.find((r) => r.source === 'mine');
-  const base = `${programSummary(n)}，依順序輪替`;
-  if (!mine || !mine.program) return mine ? '照你自己建立的課表' : base;
-  return edit && mine.program !== n ? `${base}。會改成一週 ${n} 練，你對這份課表的修改會被取代` : base;
-}
 function finishOnboarding(edit) {
   const o = ui.ob;
-  const mine = S.routines.find((r) => r.source === 'mine');
-  if (o.useMine && mine?.program && mine.program !== o.days) applyProgram(mine, o.days);
   Object.assign(S.settings, { goal: o.goal, level: o.level, days: o.days, minutes: o.minutes, equipment: o.equipment });
-  regenerateAuto();
-  const target = o.useMine ? S.routines.find((r) => r.source === 'mine' && r.days.length) : S.routines.find((r) => r.source === 'auto');
-  if (target) S.routines.forEach((r) => { r.active = r.id === target.id; });
+  const r = mineRoutine();
+  if (o.rec !== 'keep' || !r.days.length) applyCombo(r, comboOf(o.rec === 'auto' ? 'auto' : 'builtin', o.days));
+  activateOnly(r);
   S.settings.onboarded = true;
-  ui.ob = null;
+  ui.ob = null; ui.recDays = null;
   save();
   go(edit ? 'me' : 'today');
 }
@@ -1159,7 +1317,7 @@ const A = {
   },
   pickDay(d) { Object.assign(getToday(), { overrideDayId: d.id, skipped: false, forceTrain: true, swaps: {} }); save(); closeSheet(); render(); },
   forceTrain() { Object.assign(getToday(), { skipped: false, forceTrain: true }); save(); render(); },
-  autoPlan() { regenerateAuto(); save(); render(); toast('已依你的設定安排課表'); },
+  autoPlan() { const r = mineRoutine(); applyProgram(r, S.settings.days); activateOnly(r); save(); render(); toast('已照內建菜單排好我的課表'); },
   exSheet(d) {
     const e = exById(d.id); if (!e) return;
     openSheet({ title: '', right: `<button class="navbtn bold" data-a="closeSheet">關閉</button>`, body: exDetailBody(e) });
@@ -1270,19 +1428,21 @@ const A = {
 
   // 菜單
   plansSeg(d) { ui.plansSeg = d.v; render(); },
-  setProgram(d) {
-    const n = +d.n; const mine = S.routines.find((r) => r.source === 'mine' && r.program);
-    if (!mine || mine.program === n) return;
-    actionSheet(`改成一週 ${n} 練？每天的菜單會照內建課表重排（${programSummary(n)}），你對這份課表的修改會被取代，訓練紀錄不受影響。`, [{
-      label: `改成一週 ${n} 練`, primary: true, run: () => {
-        applyProgram(mine, n); S.settings.days = n; save(); render(); toast(`已改成一週 ${n} 練`);
-      }
-    }]);
+  recDays(d) { ui.recDays = +d.n; render(); },
+  useCombo(d) {
+    const n = +d.n; const c = comboOf(d.key, n);
+    const cur = S.routines.find((r) => r.source === 'mine');
+    const run = (backup) => {
+      const r = mineRoutine();
+      if (backup) backupToLibrary(r);
+      applyCombo(r, c); activateOnly(r); S.settings.days = n;
+      ui.plansSeg = 'mine'; save(); render(); toast(`我的課表已換成「${c.name}」`);
+    };
+    const btns = [{ label: '套用到我的課表', primary: true, run: () => run(false) }];
+    if (cur?.days.length) btns.push({ label: '先把目前每天的菜單存到菜單庫，再套用', run: () => run(true) });
+    actionSheet(`把我的課表換成「${c.title}」？每天的菜單會換成：${comboSummary(c)}。你對我的課表的修改會被取代，訓練紀錄不受影響。`, btns);
   },
   activate(d) { S.routines.forEach((r) => { r.active = r.id === d.id; }); save(); render(); toast('已切換課表'); },
-  regenAuto() {
-    actionSheet('依目前設定重新安排？你對推薦課表的修改會被覆蓋。', [{ label: '重新安排', primary: true, run: () => { regenerateAuto(); save(); render(); toast('已重新安排'); } }]);
-  },
   createMine() {
     const r = { id: uid(), name: '我的課表', subtitle: '依順序輪替，練完自動換下一天', source: 'mine', active: false, next: 0, created: Date.now(), days: [] };
     S.routines.push(r); A.addDay({ id: r.id });
@@ -1309,7 +1469,7 @@ const A = {
       label: '刪除', danger: true, run: () => {
         r.days = r.days.filter((x) => x.id !== day.id);
         if (r.next >= r.days.length) r.next = 0;
-        save(); go('plans');
+        save(); go(r.source === 'library' ? 'menus' : 'plans');
       }
     }]);
   },
@@ -1324,6 +1484,40 @@ const A = {
   deleteItem(d) {
     const { d: day } = findDay(d.rid, d.did);
     day.items = day.items.filter((x) => x.id !== d.iid); save(); go(`day/${d.rid}/${d.did}`);
+  },
+  // 菜單庫
+  menuPicker() { ui.menuFilter = '全部'; openMenuPicker(); },
+  menuFilter(d) { ui.menuFilter = d.v; render(); },
+  menuPickFilter(d) {
+    ui.menuFilter = d.v;
+    document.querySelectorAll('[data-a="menuPickFilter"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
+    $('#menu-pick-list').innerHTML = menuListHTML(d.v, { pick: true });
+  },
+  addMenu(d) {
+    const m = menuById(d.id); if (!m) return;
+    const { r } = addMenuToMine(m); save();
+    if (d.from === 'picker') { closeSheet(); render(); }
+    toast(`已加到我的課表：${shortDayName(m.name)}（第 ${r.days.length} 天）`);
+  },
+  newMenu() {
+    const lib = libraryOf(); const day = { id: uid(), name: '新菜單', parts: '', weekdays: [], items: [] };
+    lib.days.push(day); save(); go(`day/${lib.id}/${day.id}`);
+  },
+  copyPreset(d) {
+    const m = menuById(d.id); if (!m) return;
+    const lib = libraryOf(); const day = copyDay(m, { weekdays: [] });
+    lib.days.push(day); save(); go(`day/${lib.id}/${day.id}`); toast('已複製到菜單庫，可以直接修改');
+  },
+  saveToLibrary(d) {
+    const { d: day } = findDay(d.rid, d.did); if (!day) return;
+    const lib = libraryOf();
+    const same = lib.days.find((x) => x.name.trim() === day.name.trim());
+    const add = () => { lib.days.push(copyDay(day, { weekdays: [] })); save(); render(); toast(`已存到菜單庫：${day.name}`); };
+    if (!same) { add(); return; }
+    actionSheet(`菜單庫已經有「${day.name}」了`, [
+      { label: '用這天的內容更新它', primary: true, run: () => { Object.assign(same, { parts: day.parts, items: copyItems(day.items) }); save(); toast('已更新菜單庫裡的菜單'); } },
+      { label: '另存一份新的', run: add }
+    ]);
   },
   pickerOpen(d) { ui.picker = { mode: d.mode, rid: d.rid, did: d.did, iid: d.iid, sel: [], part: null, q: '' }; openPicker(); },
   pickerPart(d) {
@@ -1412,13 +1606,13 @@ const A = {
   // 新手引導
   ob(d) {
     const o = ui.ob; const v = d.v;
-    o[d.f] = d.f === 'days' || d.f === 'minutes' ? +v : d.f === 'useMine' ? v === 'true' : v;
+    o[d.f] = d.f === 'days' || d.f === 'minutes' ? +v : v;
     render();
   },
   obStep(d) { ui.ob.step = clamp(ui.ob.step + (+d.d), 0, 2); render(); },
   obCancel() { ui.ob = null; go('me'); },
   obFinish(d) { finishOnboarding(d.edit === 'true'); },
-  obQuick() { ui.ob.useMine = true; finishOnboarding(false); }
+  obQuick() { ui.ob.rec = 'builtin'; finishOnboarding(false); }
 };
 
 // 輸入框（不重畫整頁，避免鍵盤收起）

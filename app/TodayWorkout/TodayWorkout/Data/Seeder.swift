@@ -3,8 +3,9 @@ import SwiftData
 
 enum Seeder {
     private static let migrationKey = "builtinProgramsV1"
+    private static let menuLibraryKey = "menuLibraryV1"
 
-    /// 第一次開 App：建立動作庫、內建課表（依每週天數，預設一週 4 練）、以及 App 自動安排的推薦課表。
+    /// 第一次開 App：建立動作庫和我的課表（內建菜單，依每週天數，預設一週 4 練）。
     static func seedIfNeeded(context: ModelContext) {
         let count = (try? context.fetchCount(FetchDescriptor<Exercise>())) ?? 0
         guard count == 0 else {
@@ -22,41 +23,22 @@ enum Seeder {
         applyProgram(Prefs.current.days, to: routine, context: context)
         try? context.save()
         UserDefaults.standard.set(true, forKey: migrationKey)
-
-        AutoPlanner.regenerate(context: context)
+        UserDefaults.standard.set(true, forKey: menuLibraryKey)
     }
 
-    /// 把內建課表改成一週 n 練：重排每天的菜單，從第 1 天開始。訓練紀錄不受影響。
+    /// 把課表改成內建的一週 n 練：重排每天的菜單，從第 1 天開始。訓練紀錄不受影響。
     static func applyProgram(_ n: Int, to routine: Routine, context: ModelContext) {
-        let program = BuiltInPrograms.program(n)
-        let exercises = (try? context.fetch(FetchDescriptor<Exercise>())) ?? []
-        var byKey: [String: Exercise] = [:]
-        for e in exercises where !e.isCustom { byKey[e.key] = e }
-
-        let old = routine.days
-        routine.days.removeAll()
-        for d in old { context.delete(d) }
-
-        routine.name = program.name
-        routine.subtitle = program.subtitle
-        routine.programDays = program.daysPerWeek
-        routine.nextDayIndex = 0
-
-        for (i, d) in program.days.enumerated() {
-            let day = DayPlan(name: d.name, parts: d.parts, order: i)
-            context.insert(day)
-            day.routine = routine
-            for (j, it) in d.items.enumerated() {
-                let item = PlanItem(order: j, sets: it.sets, repMin: it.min, repMax: it.max, restSeconds: it.rest)
-                context.insert(item)
-                item.exercise = byKey[it.key]
-                item.dayPlan = day
-            }
-        }
+        Combos.apply(Combos.builtin(n), to: routine, context: context)
     }
 
-    /// 舊資料升級（只做一次）：原本的「一週 4 練」標成內建課表，並在拉日補上腹肌。
+    /// 舊資料升級（各只做一次）
     static func migrateIfNeeded(context: ModelContext) {
+        migrateBuiltinPrograms(context: context)
+        migrateMenuLibrary(context: context)
+    }
+
+    /// 原本的「一週 4 練」標成內建課表，並在拉日補上腹肌。
+    private static func migrateBuiltinPrograms(context: ModelContext) {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: migrationKey) else { return }
         defer { defaults.set(true, forKey: migrationKey) }
@@ -78,6 +60,38 @@ enum Seeder {
                 if pull.parts == "背・二頭" { pull.parts = "背・二頭・腹" }
             }
         }
+        try? context.save()
+    }
+
+    /// 推薦組合改成直接放進我的課表：原本正在用的「App 推薦」課表搬進我的課表，
+    /// 我的課表原本每天的菜單先備份到菜單庫。訓練紀錄不動。
+    private static func migrateMenuLibrary(context: ModelContext) {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: menuLibraryKey) else { return }
+        defer { defaults.set(true, forKey: menuLibraryKey) }
+
+        let routines = (try? context.fetch(FetchDescriptor<Routine>())) ?? []
+        guard let auto = routines.first(where: { $0.source == .auto && $0.isActive && !$0.days.isEmpty }) else { return }
+
+        let mine = Combos.mine(context)
+        if !mine.days.isEmpty {
+            Combos.backup(mine, context: context)
+            let old = mine.days
+            mine.days.removeAll()
+            for d in old { context.delete(d) }
+        }
+
+        // 直接沿用原本的每一天（id 不變），今天的調整還對得上
+        let moved = auto.sortedDays
+        for d in moved { d.routine = mine }
+
+        mine.name = auto.name
+        mine.subtitle = auto.subtitle
+        mine.nextDayIndex = auto.nextDayIndex
+        mine.programDays = min(max(moved.count, BuiltInPrograms.range.lowerBound), BuiltInPrograms.range.upperBound)
+        mine.comboKey = Combo.Kind.auto.rawValue
+        auto.isActive = false
+        Combos.activate(mine, context: context)
         try? context.save()
     }
 }
