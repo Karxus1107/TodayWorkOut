@@ -499,7 +499,7 @@ function render() {
   if (tabRoutes[r.name]) ui.lastTab = tab;
   renderTabbar(tab);
   const key = location.hash;
-  if (ui.lastRoute !== key) { $('#view').scrollTop = 0; ui.lastRoute = key; }
+  if (ui.lastRoute !== key) { window.scrollTo(0, 0); ui.lastRoute = key; }
   if (r.name === 'workout') tick();
 }
 
