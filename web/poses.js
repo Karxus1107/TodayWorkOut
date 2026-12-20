@@ -176,6 +176,8 @@ export const POSES = {
   // 手臂
   triceps_pushdown: PUSHDOWN,
   cable_triceps_ext: PUSHDOWN,
+  straight_bar_pushdown: PUSHDOWN,
+  single_arm_pushdown: { ...PUSHDOWN, a: { ...PUSHDOWN.a, ua2: -15, fa2: -10 } },
   overhead_triceps_ext: {
     w: 'grip', cable: [30, 26], a: { t: -55, th: 80, sh: 95, th2: 110, sh2: 105, ua: -60, fa: 150 }, b: { fa: 310 }
   },
