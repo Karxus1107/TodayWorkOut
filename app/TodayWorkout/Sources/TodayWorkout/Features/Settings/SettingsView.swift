@@ -1,10 +1,9 @@
 import SwiftUI
-import SwiftData
 
 struct SettingsView: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \WorkoutSession.startedAt) private var sessions: [WorkoutSession]
-    @Query private var allExercises: [Exercise]
+    private let context = Store.shared
+    private var sessions: [WorkoutSession] { Store.shared.sessionsOldestFirst }
+    private var allExercises: [Exercise] { Store.shared.exercises }
     private var customExercises: [Exercise] { allExercises.filter(\.isCustom) }
 
     @AppStorage(SettingsKey.goal) private var goal: Goal = .muscle
@@ -97,8 +96,8 @@ struct SettingsView: View {
 }
 
 struct CustomExercisesView: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Exercise.createdAt) private var allExercises: [Exercise]
+    private let context = Store.shared
+    private var allExercises: [Exercise] { Store.shared.exercises }
     private var items: [Exercise] { allExercises.filter(\.isCustom) }
     @State private var showNew = false
 

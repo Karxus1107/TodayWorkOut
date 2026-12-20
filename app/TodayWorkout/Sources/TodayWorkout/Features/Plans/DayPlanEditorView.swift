@@ -1,14 +1,13 @@
 import SwiftUI
-import SwiftData
 
 /// 編輯一天的菜單：名稱、部位、排在星期幾、動作與組數次數休息。
 /// 也用來編輯菜單庫裡的自建單日菜單（不排星期幾，可以加到我的課表）。
 struct DayPlanEditorView: View {
     @Bindable var day: DayPlan
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.defaultRest) private var defaultRest = 90
-    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    private var routines: [Routine] { Store.shared.routines }
     @State private var showPicker = false
     @State private var sameNameInLibrary: DayPlan?
     @State private var confirmDelete = false
@@ -167,9 +166,8 @@ struct DayPlanEditorView: View {
     private func append(_ ex: Exercise) {
         let order = (day.items.map(\.order).max() ?? -1) + 1
         let item = PlanItem(order: order, sets: 3, repMin: 8, repMax: 12, restSeconds: defaultRest)
-        context.insert(item)
         item.exercise = ex
-        item.dayPlan = day
+        day.add(item)
     }
 
     private func deleteItems(_ offsets: IndexSet) {
@@ -234,7 +232,7 @@ struct ExercisePickerView: View {
     var single = false
     var onDone: ([Exercise]) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Exercise.createdAt) private var all: [Exercise]
+    private var all: [Exercise] { Store.shared.exercises }
     @State private var search = ""
     @State private var part: BodyPart?
     @State private var selected: [Exercise] = []

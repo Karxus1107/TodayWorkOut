@@ -1,11 +1,10 @@
 import SwiftUI
-import SwiftData
 
 struct TodayView: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Routine.createdAt) private var routines: [Routine]
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query private var exercises: [Exercise]
+    private let context = Store.shared
+    private var routines: [Routine] { Store.shared.routines }
+    private var sessions: [WorkoutSession] { Store.shared.sessionsNewestFirst }
+    private var exercises: [Exercise] { Store.shared.exercises }
     @AppStorage(SettingsKey.unit) private var unit: WeightUnit = .kg
     @AppStorage(SettingsKey.autoProgress) private var autoProgress = true
 
@@ -299,7 +298,7 @@ struct SwapExerciseSheet: View {
     let excluded: Set<UUID>
     var onPick: (Exercise) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Query private var all: [Exercise]
+    private var all: [Exercise] { Store.shared.exercises }
 
     private var options: [Exercise] {
         guard let current else { return all }

@@ -1,11 +1,10 @@
 import SwiftUI
-import SwiftData
 
 struct PlansView: View {
     enum Segment: String, CaseIterable { case mine = "我的課表", recommend = "App 推薦" }
 
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    private let context = Store.shared
+    private var routines: [Routine] { Store.shared.routines }
     @State private var segment: Segment = .mine
     @State private var recDays: Int?
     @State private var pendingCombo: Combo?
@@ -296,8 +295,7 @@ struct PlansView: View {
 
     private func addDay(to routine: Routine) {
         let day = DayPlan(name: "新菜單", parts: "", order: Combos.nextOrder(routine))
-        context.insert(day)
-        day.routine = routine
+        routine.add(day)
         try? context.save()
     }
 
@@ -321,9 +319,9 @@ struct PlansView: View {
 struct MenuLibraryView: View {
     var onPick: ((MenuChoice) -> Void)? = nil
 
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    private var routines: [Routine] { Store.shared.routines }
     @State private var filter = "全部"
     @State private var newMenu: DayPlan?
     @State private var message: String?
@@ -474,8 +472,8 @@ struct MenuLibraryView: View {
 struct PresetMenuView: View {
     let day: BuiltInPrograms.Day
 
-    @Environment(\.modelContext) private var context
-    @Query private var exercises: [Exercise]
+    private let context = Store.shared
+    private var exercises: [Exercise] { Store.shared.exercises }
     @State private var detail: Exercise?
     @State private var copied: DayPlan?
     @State private var message: String?

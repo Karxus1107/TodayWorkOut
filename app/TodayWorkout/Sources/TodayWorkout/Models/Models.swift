@@ -1,9 +1,16 @@
 import Foundation
-import SwiftData
+import Observation
+
+/// 以 id 判斷相等，原本由 SwiftData 提供的 Identifiable / Hashable。
+protocol Entity: AnyObject, Identifiable, Hashable where ID == UUID {}
+extension Entity {
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
 
 /// 動作（內建或自訂）
-@Model
-final class Exercise {
+@Observable
+final class Exercise: Entity, Codable {
     var id: UUID
     var key: String
     var name: String
@@ -17,11 +24,15 @@ final class Exercise {
     var isFavorite: Bool
     var createdAt: Date
 
-    @Relationship(deleteRule: .nullify, inverse: \PlanItem.exercise)
-    var planItems: [PlanItem] = []
+    // ponytail: 反向關係用掃描，動作約百個、課表很小；變大再建索引。
+    var planItems: [PlanItem] { Store.shared.routines.flatMap(\.days).flatMap(\.items).filter { $0.exerciseID == id } }
+    var setRecords: [SetRecord] { Store.shared.sessions.flatMap(\.sets).filter { $0.exerciseID == id } }
 
-    @Relationship(deleteRule: .nullify, inverse: \SetRecord.exercise)
-    var setRecords: [SetRecord] = []
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _key = "key", _name = "name", _englishName = "englishName", _partRaw = "partRaw"
+        case _secondary = "secondary", _equipmentRaw = "equipmentRaw", _steps = "steps", _mistakes = "mistakes"
+        case _isCustom = "isCustom", _isFavorite = "isFavorite", _createdAt = "createdAt"
+    }
 
     init(key: String, name: String, englishName: String, part: BodyPart, secondary: String,
          equipment: Equipment, steps: [String], mistakes: [String], isCustom: Bool = false) {
@@ -64,8 +75,8 @@ final class Exercise {
 }
 
 /// 課表：包含多個菜單（Day 1、Day 2…）
-@Model
-final class Routine {
+@Observable
+final class Routine: Entity, Codable {
     var id: UUID
     var name: String
     var subtitle: String
@@ -79,8 +90,16 @@ final class Routine {
     /// 目前套用的推薦組合：builtin（內建菜單）或 auto（依目標安排）；空字串視為 builtin
     var comboKey: String = ""
 
-    @Relationship(deleteRule: .cascade, inverse: \DayPlan.routine)
     var days: [DayPlan] = []
+
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _name = "name", _subtitle = "subtitle", _sourceRaw = "sourceRaw", _isActive = "isActive"
+        case _nextDayIndex = "nextDayIndex", _createdAt = "createdAt", _programDays = "programDays", _comboKey = "comboKey"
+        case _days = "days"
+    }
+
+    func add(_ day: DayPlan) { day.routine = self; days.append(day) }
+    func relink() { for d in days { d.routine = self; d.relink() } }
 
     init(name: String, subtitle: String, source: RoutineSource, isActive: Bool) {
         self.id = UUID()
@@ -103,18 +122,23 @@ final class Routine {
 }
 
 /// 一天的菜單
-@Model
-final class DayPlan {
+@Observable
+final class DayPlan: Entity, Codable {
     var id: UUID
     var name: String
     var parts: String
     var order: Int
     /// 排在星期幾（1 = 週一 … 7 = 週日）；空陣列代表依順序輪替
     var weekdays: [Int]
-    var routine: Routine?
-
-    @Relationship(deleteRule: .cascade, inverse: \PlanItem.dayPlan)
+    @ObservationIgnored fileprivate(set) weak var routine: Routine?
     var items: [PlanItem] = []
+
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _name = "name", _parts = "parts", _order = "order", _weekdays = "weekdays", _items = "items"
+    }
+
+    func add(_ item: PlanItem) { item.dayPlan = self; items.append(item) }
+    func relink() { for i in items { i.dayPlan = self } }
 
     init(name: String, parts: String, order: Int, weekdays: [Int] = []) {
         self.id = UUID()
@@ -148,16 +172,27 @@ final class DayPlan {
 }
 
 /// 菜單中的一個動作
-@Model
-final class PlanItem {
+@Observable
+final class PlanItem: Entity, Codable {
     var id: UUID
     var order: Int
     var sets: Int
     var repMin: Int
     var repMax: Int
     var restSeconds: Int
-    var exercise: Exercise?
-    var dayPlan: DayPlan?
+    var exerciseID: UUID?
+    @ObservationIgnored fileprivate(set) weak var dayPlan: DayPlan?
+
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _order = "order", _sets = "sets", _repMin = "repMin", _repMax = "repMax"
+        case _restSeconds = "restSeconds", _exerciseID = "exerciseID"
+    }
+
+    /// 動作被刪除後查不到 → nil（等同原本的 nullify）
+    var exercise: Exercise? {
+        get { exerciseID.flatMap { Store.shared.exercise(id: $0) } }
+        set { exerciseID = newValue?.id }
+    }
 
     init(order: Int, sets: Int, repMin: Int, repMax: Int, restSeconds: Int) {
         self.id = UUID()
@@ -173,8 +208,8 @@ final class PlanItem {
 }
 
 /// 一次訓練紀錄
-@Model
-final class WorkoutSession {
+@Observable
+final class WorkoutSession: Entity, Codable {
     var id: UUID
     var title: String
     var parts: String
@@ -185,8 +220,15 @@ final class WorkoutSession {
     var note: String
     var feelingRaw: String?
 
-    @Relationship(deleteRule: .cascade, inverse: \SetRecord.session)
     var sets: [SetRecord] = []
+
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _title = "title", _parts = "parts", _routineName = "routineName", _dayPlanID = "dayPlanID"
+        case _startedAt = "startedAt", _endedAt = "endedAt", _note = "note", _feelingRaw = "feelingRaw", _sets = "sets"
+    }
+
+    func add(_ r: SetRecord) { r.session = self; sets.append(r) }
+    func relink() { for r in sets { r.session = self } }
 
     init(title: String, parts: String, routineName: String, dayPlanID: UUID?, startedAt: Date, endedAt: Date) {
         self.id = UUID()
@@ -224,8 +266,8 @@ final class WorkoutSession {
 }
 
 /// 一組的紀錄
-@Model
-final class SetRecord {
+@Observable
+final class SetRecord: Entity, Codable {
     var id: UUID
     var exerciseName: String
     var exerciseOrder: Int
@@ -234,8 +276,18 @@ final class SetRecord {
     var reps: Int
     var isDone: Bool
     var note: String
-    var exercise: Exercise?
-    var session: WorkoutSession?
+    var exerciseID: UUID?
+    @ObservationIgnored fileprivate(set) weak var session: WorkoutSession?
+
+    enum CodingKeys: String, CodingKey {
+        case _id = "id", _exerciseName = "exerciseName", _exerciseOrder = "exerciseOrder", _setIndex = "setIndex"
+        case _weightKg = "weightKg", _reps = "reps", _isDone = "isDone", _note = "note", _exerciseID = "exerciseID"
+    }
+
+    var exercise: Exercise? {
+        get { exerciseID.flatMap { Store.shared.exercise(id: $0) } }
+        set { exerciseID = newValue?.id }
+    }
 
     init(exerciseName: String, exerciseOrder: Int, setIndex: Int, weightKg: Double, reps: Int, isDone: Bool, note: String) {
         self.id = UUID()

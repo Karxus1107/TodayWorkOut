@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import AudioToolbox
 import UIKit
 
@@ -39,8 +38,8 @@ struct WorkoutView: View {
     var onSaved: (WorkoutSession, [PRItem]) -> Void
     var onDiscard: () -> Void
 
-    @Environment(\.modelContext) private var context
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    private let context = Store.shared
+    private var sessions: [WorkoutSession] { Store.shared.sessionsNewestFirst }
     @AppStorage(SettingsKey.vibrate) private var vibrate = true
     @AppStorage(SettingsKey.defaultRest) private var defaultRest = 90
 
@@ -411,9 +410,8 @@ struct WorkoutView: View {
             for (si, s) in ex.sets.enumerated() {
                 let r = SetRecord(exerciseName: ex.exercise.name, exerciseOrder: ei, setIndex: si,
                                   weightKg: Units.toKg(s.weight, draft.unit), reps: s.reps, isDone: s.done, note: ex.note)
-                context.insert(r)
                 r.exercise = ex.exercise
-                r.session = session
+                session.add(r)
             }
         }
 

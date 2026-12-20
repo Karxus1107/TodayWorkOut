@@ -1,10 +1,9 @@
 import SwiftUI
-import SwiftData
 import Charts
 
 struct HistoryView: View {
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
-    @Query private var exercises: [Exercise]
+    private var sessions: [WorkoutSession] { Store.shared.sessionsNewestFirst }
+    private var exercises: [Exercise] { Store.shared.exercises }
     @AppStorage(SettingsKey.unit) private var unit: WeightUnit = .kg
     @State private var month = Date()
     @State private var selectedDay: Date?
@@ -263,7 +262,7 @@ struct PRListView: View {
 
 struct SessionDetailView: View {
     @Bindable var session: WorkoutSession
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKey.unit) private var unit: WeightUnit = .kg
     @State private var confirmDelete = false

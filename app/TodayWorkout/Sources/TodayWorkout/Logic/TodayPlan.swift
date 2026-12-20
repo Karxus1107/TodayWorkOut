@@ -1,6 +1,5 @@
 import Foundation
 import UserNotifications
-import SwiftData
 
 /// 只對「今天」有效的調整：換動作、跳過、改練別天。隔天自動清除。
 struct TodayState: Codable, Equatable {

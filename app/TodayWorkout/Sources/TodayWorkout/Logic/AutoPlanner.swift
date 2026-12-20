@@ -1,5 +1,4 @@
 import Foundation
-import SwiftData
 
 /// App 自動安排課表：依目標、經驗、每週天數、每次時間與器材產生分化課表。
 enum AutoPlanner {
@@ -97,8 +96,8 @@ enum AutoPlanner {
     }
 
     /// 依目標、經驗、時間與器材安排一週 n 練（只產生內容，套用時才放進我的課表）
-    static func combo(days n: Int, prefs: Prefs, context: ModelContext) -> Combo {
-        let pool = ((try? context.fetch(FetchDescriptor<Exercise>())) ?? [])
+    static func combo(days n: Int, prefs: Prefs, context: Store) -> Combo {
+        let pool = (context.exercises)
             .filter { !$0.isCustom && prefs.equipment.allowed.contains($0.equipment) }
             .sorted { (ExerciseCatalog.order[$0.key] ?? 999) < (ExerciseCatalog.order[$1.key] ?? 999) }
 
@@ -195,27 +194,27 @@ enum Combos {
                      days: p.days.map { ComboDay(name: $0.name, parts: $0.parts, items: $0.items) })
     }
 
-    static func make(_ kind: Combo.Kind, days n: Int, prefs: Prefs, context: ModelContext) -> Combo {
+    static func make(_ kind: Combo.Kind, days n: Int, prefs: Prefs, context: Store) -> Combo {
         kind == .auto ? AutoPlanner.combo(days: n, prefs: prefs, context: context) : builtin(n)
     }
 
     /// 一週 n 練可以挑的組合
-    static func all(days n: Int, prefs: Prefs, context: ModelContext) -> [Combo] {
+    static func all(days n: Int, prefs: Prefs, context: Store) -> [Combo] {
         [builtin(n), AutoPlanner.combo(days: n, prefs: prefs, context: context)]
     }
 
-    static func builtinExercises(_ context: ModelContext) -> [String: Exercise] {
+    static func builtinExercises(_ context: Store) -> [String: Exercise] {
         var byKey: [String: Exercise] = [:]
-        for e in (try? context.fetch(FetchDescriptor<Exercise>())) ?? [] where !e.isCustom { byKey[e.key] = e }
+        for e in context.exercises where !e.isCustom { byKey[e.key] = e }
         return byKey
     }
 
-    private static func routines(_ context: ModelContext) -> [Routine] {
-        (try? context.fetch(FetchDescriptor<Routine>())) ?? []
+    private static func routines(_ context: Store) -> [Routine] {
+        context.routines
     }
 
     /// 我的課表（沒有就建一份）
-    static func mine(_ context: ModelContext) -> Routine {
+    static func mine(_ context: Store) -> Routine {
         if let r = routines(context).first(where: { $0.source == .mine }) { return r }
         let r = Routine(name: "我的課表", subtitle: "依順序輪替，練完自動換下一天", source: .mine, isActive: false)
         context.insert(r)
@@ -223,7 +222,7 @@ enum Combos {
     }
 
     /// 菜單庫：自建單日菜單存在一份 source 為 library 的課表裡，不會被拿來輪替
-    static func library(_ context: ModelContext) -> Routine {
+    static func library(_ context: Store) -> Routine {
         if let r = routines(context).first(where: { $0.source == .library }) { return r }
         let r = Routine(name: "菜單庫", subtitle: "自建單日菜單", source: .library, isActive: false)
         context.insert(r)
@@ -231,7 +230,7 @@ enum Combos {
     }
 
     /// 只讓這份課表成為使用中
-    static func activate(_ routine: Routine, context: ModelContext) {
+    static func activate(_ routine: Routine, context: Store) {
         for r in routines(context) { r.isActive = (r.id == routine.id) }
         routine.isActive = true
     }
@@ -240,15 +239,13 @@ enum Combos {
 
     @discardableResult
     static func insertDay(name: String, parts: String, weekdays: [Int] = [], order: Int,
-                          into routine: Routine, items: [ItemSpec], context: ModelContext) -> DayPlan {
+                          into routine: Routine, items: [ItemSpec], context: Store) -> DayPlan {
         let day = DayPlan(name: name, parts: parts, order: order, weekdays: weekdays)
-        context.insert(day)
-        day.routine = routine
+        routine.add(day)
         for (j, it) in items.enumerated() {
             let item = PlanItem(order: j, sets: it.sets, repMin: it.min, repMax: it.max, restSeconds: it.rest)
-            context.insert(item)
             item.exercise = it.exercise
-            item.dayPlan = day
+            day.add(item)
         }
         return day
     }
@@ -262,7 +259,7 @@ enum Combos {
     }
 
     /// 套用組合：課表每天的菜單換成這組，從第 1 天開始。訓練紀錄不受影響。
-    static func apply(_ combo: Combo, to routine: Routine, context: ModelContext) {
+    static func apply(_ combo: Combo, to routine: Routine, context: Store) {
         let byKey = builtinExercises(context)
         let old = routine.days
         routine.days.removeAll()
@@ -281,7 +278,7 @@ enum Combos {
     }
 
     /// 把課表目前每天的菜單複製到菜單庫
-    static func backup(_ routine: Routine, context: ModelContext) {
+    static func backup(_ routine: Routine, context: Store) {
         let lib = library(context)
         var order = nextOrder(lib)
         for d in routine.sortedDays {
@@ -292,7 +289,7 @@ enum Combos {
 
     /// 把菜單庫的一天複製成我的課表的最後一天；回傳加入後我的課表共幾天
     @discardableResult
-    static func addToMine(_ choice: MenuChoice, context: ModelContext) -> Int {
+    static func addToMine(_ choice: MenuChoice, context: Store) -> Int {
         let r = mine(context)
         let order = nextOrder(r)
         switch choice {
@@ -307,7 +304,7 @@ enum Combos {
     }
 
     /// 在菜單庫新增一份自建單日菜單
-    static func newLibraryMenu(context: ModelContext) -> DayPlan {
+    static func newLibraryMenu(context: Store) -> DayPlan {
         let lib = library(context)
         let day = insertDay(name: "新菜單", parts: "", order: nextOrder(lib), into: lib, items: [], context: context)
         try? context.save()
@@ -315,7 +312,7 @@ enum Combos {
     }
 
     /// 把預設菜單複製到菜單庫，之後可以自己改
-    static func copyToLibrary(preset d: BuiltInPrograms.Day, context: ModelContext) -> DayPlan {
+    static func copyToLibrary(preset d: BuiltInPrograms.Day, context: Store) -> DayPlan {
         let lib = library(context)
         let day = insertDay(name: d.name, parts: d.parts, order: nextOrder(lib), into: lib,
                             items: specs(d.items, builtinExercises(context)), context: context)
@@ -324,7 +321,7 @@ enum Combos {
     }
 
     /// 把我的課表的一天存到菜單庫；replacing 有值時改成更新那一份
-    static func saveToLibrary(_ day: DayPlan, replacing target: DayPlan? = nil, context: ModelContext) {
+    static func saveToLibrary(_ day: DayPlan, replacing target: DayPlan? = nil, context: Store) {
         if let target {
             let old = target.items
             target.items.removeAll()
@@ -332,9 +329,8 @@ enum Combos {
             target.parts = day.parts
             for (j, it) in specs(day).enumerated() {
                 let item = PlanItem(order: j, sets: it.sets, repMin: it.min, repMax: it.max, restSeconds: it.rest)
-                context.insert(item)
                 item.exercise = it.exercise
-                item.dayPlan = target
+                target.add(item)
             }
         } else {
             let lib = library(context)

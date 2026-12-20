@@ -1,12 +1,11 @@
 import SwiftUI
-import SwiftData
 
 struct SummaryView: View {
     @Bindable var session: WorkoutSession
     let prs: [PRItem]
     let unit: WeightUnit
     var onClose: () -> Void
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
 
     var body: some View {
         ScrollView {

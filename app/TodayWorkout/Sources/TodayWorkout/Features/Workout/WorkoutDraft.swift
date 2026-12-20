@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import SwiftData
 
 /// 訓練進行中的暫存資料；按「完成」時才寫進資料庫。
 @Observable

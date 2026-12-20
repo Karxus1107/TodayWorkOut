@@ -1,14 +1,13 @@
 import SwiftUI
-import SwiftData
 
 /// 新手引導（3 步）；在「我的」分頁也用同一個畫面修改設定。
 struct OnboardingView: View {
     enum Mode { case firstRun, edit }
     let mode: Mode
 
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Routine.createdAt) private var routines: [Routine]
+    private var routines: [Routine] { Store.shared.routines }
 
     @AppStorage(SettingsKey.onboarded) private var onboarded = false
     @AppStorage(SettingsKey.goal) private var savedGoal: Goal = .muscle

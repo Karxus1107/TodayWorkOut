@@ -1,8 +1,7 @@
 import SwiftUI
-import SwiftData
 
 struct LibraryView: View {
-    @Query private var all: [Exercise]
+    private var all: [Exercise] { Store.shared.exercises }
     @State private var search = ""
     @State private var filter = "全部"
     @State private var showCustom = false
@@ -96,8 +95,8 @@ struct ExerciseDetailView: View {
     @Bindable var exercise: Exercise
     var showsClose = true
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    private let context = Store.shared
+    private var sessions: [WorkoutSession] { Store.shared.sessionsNewestFirst }
     @AppStorage(SettingsKey.unit) private var unit: WeightUnit = .kg
     @State private var confirmDelete = false
 
@@ -200,7 +199,7 @@ struct ExerciseDetailView: View {
 
 struct CustomExerciseForm: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @State private var name = ""
     @State private var english = ""
     @State private var part: BodyPart = .chest

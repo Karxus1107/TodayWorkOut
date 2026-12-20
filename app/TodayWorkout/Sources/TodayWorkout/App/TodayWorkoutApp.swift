@@ -1,33 +1,20 @@
 import SwiftUI
-import SwiftData
 
 @main
 struct TodayWorkoutApp: App {
-    let container: ModelContainer = {
-        let schema = Schema([
-            Exercise.self, Routine.self, DayPlan.self, PlanItem.self,
-            WorkoutSession.self, SetRecord.self
-        ])
-        do {
-            return try ModelContainer(for: schema)
-        } catch {
-            fatalError("無法建立本機資料庫：\(error)")
-        }
-    }()
-
     var body: some Scene {
         WindowGroup {
             RootView()
         }
-        .modelContainer(container)
     }
 }
 
 /// 最外層：決定顯示新手引導或主分頁，並套用深色／淺色／跟隨系統。
 struct RootView: View {
-    @Environment(\.modelContext) private var context
+    private let context = Store.shared
     @AppStorage(SettingsKey.appearance) private var appearance: Appearance = .system
     @AppStorage(SettingsKey.onboarded) private var onboarded = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var seeded = false
 
     var body: some View {
@@ -43,8 +30,13 @@ struct RootView: View {
         .tint(Theme.accent)
         .preferredColorScheme(appearance.colorScheme)
         .task {
+            context.load()
             Seeder.seedIfNeeded(context: context)
             seeded = true
+        }
+        // 直接改 @Bindable 欄位（例如收藏）沒有明確儲存點，離開前景時一併存檔
+        .onChange(of: scenePhase) {
+            if seeded && scenePhase != .active { try? context.save() }
         }
     }
 }
