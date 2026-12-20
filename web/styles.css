@@ -25,10 +25,10 @@ html[data-theme="dark"] {
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
-/* iOS 加到主畫面後，固定在底部的分頁列有時會停在螢幕底邊上方，下面露出一截空白；
-   讓頁面高度填滿實際可視範圍 */
-html { height: 100%; height: -webkit-fill-available; }
-body { min-height: 100vh; min-height: 100dvh; min-height: -webkit-fill-available; }
+/* App 外殼：body 不捲動，只有 #view 捲動，分頁列接在它下面（不再用 position: fixed），
+   避免 iOS 加到主畫面後分頁列停在螢幕底邊上方、下面露出空白 */
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   font-size: 16px; line-height: 1.4; -webkit-text-size-adjust: 100%;
@@ -39,15 +39,15 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 a { color: var(--accent-text); }
 
 #view {
-  max-width: 640px; margin: 0 auto;
-  padding: calc(var(--safe-top) + 8px) 20px calc(var(--tabbar-h) + var(--safe-bottom) + 28px);
+  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;
+  padding: calc(var(--safe-top) + 8px) max(20px, calc((100% - 600px) / 2)) 28px;
 }
 body.no-tabs #view { padding-bottom: calc(var(--safe-bottom) + 28px); }
 body.no-tabs #tabbar { display: none; }
 
 /* ---------- 底部分頁 ---------- */
 #tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  flex: none; position: relative; z-index: 20;
   display: flex; justify-content: center;
   padding-bottom: var(--safe-bottom);
   background: color-mix(in srgb, var(--card) 88%, transparent);
