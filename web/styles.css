@@ -282,6 +282,15 @@ svg.i { width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; }
 .ex-icon { color: var(--accent-text); }
 .ex-icon svg.i { width: 22px; height: 22px; }
 .detail-hero { color: var(--accent-text); }
+.detail-hero svg.pose { height: 100%; width: auto; }
+.pose .fig polyline { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.pose .fig .faint { opacity: .35; }
+.pose .head { fill: var(--text); }
+.pose .prop, .pose .pad, .pose .cable { fill: none; stroke: var(--sub); stroke-width: 3; stroke-linecap: round; opacity: .5; }
+.pose .pad { stroke-width: 7; }
+.pose .cable { stroke-width: 1.5; opacity: .8; }
+.pose .prop-fill { fill: var(--sub); opacity: .5; }
+.pose .load { fill: var(--accent); }
 .detail-hero svg.i { width: 72px; height: 72px; stroke-width: 1.6; }
 .trophy { color: var(--accent-text); }
 .trophy svg.i { width: 44px; height: 44px; }

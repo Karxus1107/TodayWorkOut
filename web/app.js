@@ -1,6 +1,7 @@
 // 今天練什麼（網頁版 PWA）
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS } from './data.js';
+import { poseSvg } from './poses.js';
 
 const APP_VERSION = '1.2.0（網頁版）';
 const STORE_KEY = 'todayWorkout.v1';
@@ -1025,7 +1026,7 @@ function vLibrary() {
 
 function exDetailBody(e) {
   const best = bestWeight(e.id);
-  return `<div class="detail-hero">${exIcon(e)}</div>
+  return `<div class="detail-hero">${poseSvg(e.id, matchMedia('(prefers-reduced-motion: reduce)').matches) || exIcon(e)}</div>
     <h1 class="h-xl">${esc(e.name)}</h1>${e.en ? `<div class="sub">${esc(e.en)}</div>` : ''}
     <div class="chips mt12"><span class="badge">${esc(e.part)}</span><span class="badge">${esc(e.equipment)}</span>
       ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}</div>
