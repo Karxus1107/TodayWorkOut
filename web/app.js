@@ -1706,6 +1706,19 @@ if (S.draft && route().name === 'workout') keepAwake(true);
 
 // 請瀏覽器不要自動清掉資料
 navigator.storage?.persist?.().catch(() => {});
+// iOS 主畫面 App 的視窗一定是全螢幕，但 innerHeight 會少算狀態列高度（底部因此空一截）。
+// 只在「主畫面 App + 視窗與螢幕同寬」時改用螢幕高度；Safari 分頁、iPad 分割畫面不動。
+function fitAppHeight() {
+  const portrait = innerWidth < innerHeight;
+  const screenH = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const screenW = portrait ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  const full = isStandalone() && Math.abs(innerWidth - screenW) < 2 && screenH > innerHeight;
+  document.documentElement.style.setProperty('--app-h', full ? screenH + 'px' : '100%');
+}
+fitAppHeight();
+addEventListener('resize', fitAppHeight);
+addEventListener('orientationchange', () => setTimeout(fitAppHeight, 300));
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
 }
