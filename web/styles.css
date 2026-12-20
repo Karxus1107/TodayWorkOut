@@ -27,8 +27,9 @@ html[data-theme="dark"] {
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 /* App 外殼：body 不捲動，只有 #view 捲動，分頁列接在它下面（不再用 position: fixed），
    避免 iOS 加到主畫面後分頁列停在螢幕底邊上方、下面露出空白 */
-html, body { height: 100%; overflow: hidden; }
-body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+/* 用 position: fixed + inset: 0 貼滿「實際螢幕」；iOS 主畫面 App 裡 100% / 100vh / 100dvh 都可能比螢幕矮一截 */
+html, body { overflow: hidden; }
+body { position: fixed; inset: 0; display: flex; flex-direction: column; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   font-size: 16px; line-height: 1.4; -webkit-text-size-adjust: 100%;
