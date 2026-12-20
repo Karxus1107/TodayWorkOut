@@ -36,6 +36,7 @@ a { color: var(--accent-text); }
 
 #view {
   max-width: 640px; margin: 0 auto;
+  min-height: calc(100vh + var(--safe-top)); /* 短頁面也要能捲，否則 iOS 主畫面 App 底部會空一截狀態列高度 */
   padding: calc(var(--safe-top) + 8px) 20px calc(var(--tabbar-h) + var(--safe-bottom) + 28px);
 }
 body.no-tabs #view { padding-bottom: calc(var(--safe-bottom) + 28px); }
