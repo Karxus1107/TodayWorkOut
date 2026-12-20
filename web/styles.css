@@ -25,6 +25,10 @@ html[data-theme="dark"] {
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
+/* iOS 加到主畫面後，固定在底部的分頁列有時會停在螢幕底邊上方，下面露出一截空白；
+   讓頁面高度填滿實際可視範圍 */
+html { height: 100%; height: -webkit-fill-available; }
+body { min-height: 100vh; min-height: 100dvh; min-height: -webkit-fill-available; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   font-size: 16px; line-height: 1.4; -webkit-text-size-adjust: 100%;
