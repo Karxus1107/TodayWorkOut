@@ -3,6 +3,7 @@
   --bg: #F4F5F7; --card: #FFFFFF; --line: #E2E4E9; --text: #111318; --sub: #5B616D;
   --accent: #F26322; --accent-text: #B93E0B; --on-accent: #140A05; --soft: rgba(242, 99, 34, .12);
   --danger: #D92D20;
+  --ok: #15803D; --on-ok: #FFFFFF; --ok-soft: rgba(21, 128, 61, .12); --ok-text: #136B34;
   --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
   --tabbar-h: 58px;
   color-scheme: light;
@@ -10,12 +11,14 @@
 html[data-theme="dark"] {
   --bg: #0E0F12; --card: #1A1C21; --line: #2A2D34; --text: #F4F5F7; --sub: #A3A9B4;
   --accent: #FF6B2C; --accent-text: #FF8A57; --soft: rgba(255, 107, 44, .16); --danger: #FF6A5C;
+  --ok: #4ADE80; --on-ok: #052E16; --ok-soft: rgba(74, 222, 128, .16); --ok-text: #4ADE80;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme="light"]) {
     --bg: #0E0F12; --card: #1A1C21; --line: #2A2D34; --text: #F4F5F7; --sub: #A3A9B4;
     --accent: #FF6B2C; --accent-text: #FF8A57; --soft: rgba(255, 107, 44, .16); --danger: #FF6A5C;
+    --ok: #4ADE80; --on-ok: #052E16; --ok-soft: rgba(74, 222, 128, .16); --ok-text: #4ADE80;
     color-scheme: dark;
   }
 }
@@ -141,7 +144,7 @@ body.no-tabs #tabbar { display: none; }
 .week { display: flex; gap: 8px; margin: 4px 0 6px; }
 .week .d { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: .8125rem; color: var(--sub); }
 .week .dot { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: .875rem; font-weight: 700; background: var(--line); color: var(--sub); }
-.week .dot.done { background: var(--accent); color: var(--on-accent); }
+.week .dot.done { background: var(--ok); color: var(--on-ok); }
 .week .dot.today { background: transparent; border: 2px solid var(--accent); color: var(--accent-text); }
 
 /* 表單 */
@@ -200,7 +203,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .set-row input:focus { border-color: var(--accent); }
 .check { width: 44px; height: 44px; border-radius: 10px; border: 1.5px solid var(--line); display: grid; place-items: center; color: var(--sub); }
 .check svg { width: 18px; height: 18px; }
-.set-row.done .check { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.set-row.done .check { background: var(--ok); border-color: transparent; color: var(--on-ok); }
 .set-row.done { opacity: .78; }
 .rest { display: flex; align-items: center; gap: 14px; }
 .ring { width: 54px; height: 54px; flex: none; }
@@ -218,7 +221,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
 .cal-grid .h { font-size: .8125rem; color: var(--sub); }
 .cal-grid button { aspect-ratio: 1; max-height: 40px; border-radius: 50%; font-size: 15px; font-weight: 600; border: 2px solid transparent; margin: 0 auto; width: 100%; max-width: 40px; }
-.cal-grid button.trained { background: var(--accent); color: var(--on-accent); }
+.cal-grid button.trained { background: var(--ok); color: var(--on-ok); }
 .cal-grid button.today:not(.trained) { border-color: var(--accent); }
 .cal-grid button.sel { border-color: var(--text); }
 
@@ -266,9 +269,20 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* 打勾一組：橘色圓點落下並擴散一圈，像在紀錄本上蓋章。只在剛打勾的那一組播放 */
 .set-row.pop .check, .week .dot.pop { animation: stamp .45s cubic-bezier(.25, 1, .5, 1), ripple .6s ease-out; }
 @keyframes stamp { from { transform: scale(.75); } to { transform: scale(1); } }
-@keyframes ripple { from { box-shadow: 0 0 0 0 var(--accent); } to { box-shadow: 0 0 0 14px transparent; } }
+@keyframes ripple { from { box-shadow: 0 0 0 0 var(--ok); } to { box-shadow: 0 0 0 14px transparent; } }
 @media (prefers-reduced-motion: reduce) { .set-row.pop .check, .week .dot.pop { animation: none; } }
 
 /* App 推薦：組合裡每一天的清單 */
 .combo-days { display: grid; gap: 4px; }
 .combo-days .sub { color: var(--sub); }
+
+/* 圖示（SVG，取代 emoji，顏色跟著文字） */
+svg.i { width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; }
+.ex-icon { color: var(--accent-text); }
+.ex-icon svg.i { width: 22px; height: 22px; }
+.detail-hero { color: var(--accent-text); }
+.detail-hero svg.i { width: 72px; height: 72px; stroke-width: 1.6; }
+.trophy { color: var(--accent-text); }
+.trophy svg.i { width: 44px; height: 44px; }
+.suggest svg.i { width: 20px; height: 20px; margin-top: 1px; color: var(--accent-text); }
+.kicker.ok { color: var(--ok-text); }

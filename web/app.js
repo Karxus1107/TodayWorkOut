@@ -110,11 +110,8 @@ const isFav = (id) => S.favs.includes(id);
 const tagLine = (e) => `${e.equipment}・${e.part}${e.secondary ? '、' + e.secondary : ''}`;
 const partsLine = (e) => (e.secondary ? `${e.part}・${e.secondary}` : e.part);
 function exIcon(e) {
-  if (!e) return '❔';
-  switch (e.equipment) {
-    case '槓鈴': return '🏋️'; case '啞鈴': return '💪'; case '機械': return '⚙️'; case '繩索': return '🪢';
-    default: return e.part === '核心' ? '🧘' : '🤸';
-  }
+  if (!e) return ICON.help;
+  return { 槓鈴: ICON.barbell, 啞鈴: ICON.dumbbell, 機械: ICON.machine, 繩索: ICON.cable }[e.equipment] || ICON.body;
 }
 
 // ---------- 內建課表（一週 2–6 練）與推薦組合 ----------
@@ -443,6 +440,7 @@ const ui = {
 // ============================================================
 // 圖示
 // ============================================================
+const ico = (d) => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
   flame: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12.6 2.2c.4 3.4 3 5.3 4.4 7.4A7 7 0 1 1 5 14c0-2.8 1.5-4.7 3-6 .1 1.9.9 3.3 2.1 4 .2-3.6 1.2-6.6 2.5-9.8z"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
@@ -458,6 +456,16 @@ const ICON = {
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 10l6 6 6-6"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  barbell: ico('<path d="M3 12h18M6 7v10M18 7v10M3 9.5v5M21 9.5v5"/>'),
+  dumbbell: ico('<path d="M8 12h8M5.5 8v8M18.5 8v8M3 10v4M21 10v4"/>'),
+  machine: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  cable: ico('<circle cx="12" cy="8" r="3"/><path d="M9 8H6v12M15 8h3v6"/>'),
+  body: ico('<circle cx="12" cy="5" r="2"/><path d="M12 7v6M7 10l5 1 5-1M9 21l3-8 3 8"/>'),
+  help: ico('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>'),
+  trophy: ico('<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 13v4M8 21h8M10 17h4"/>'),
+  sprout: ico('<path d="M12 20v-8M12 12c0-4 3-6 7-6 0 4-3 6-7 6zM12 14c0-3-2-5-6-5 0 3 2 5 6 5z"/>'),
+  trend: ico('<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>'),
+  book: ico('<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2zM4 21V5"/>'),
   share: '<svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px"><path d="M8 13V1M4 5l4-4 4 4M3 8H1v11h14V8h-2"/></svg>'
 };
 
@@ -513,7 +521,7 @@ function vToday() {
   const res = resolveToday();
   const streak = streakWeeks();
   let h = `<div class="hero-head"><div><div class="date">${Fmt.dayHeader(new Date())}</div><h1>今天練什麼</h1></div>
-    <div class="row" style="gap:6px">${streak > 0 ? `<span class="pill">🔥 連續 ${streak} 週</span>` : ''}
+    <div class="row" style="gap:6px">${streak > 0 ? `<span class="pill">${ICON.flame} 連續 ${streak} 週</span>` : ''}
     <button class="icon-btn" data-a="todayMenu" aria-label="今日選項">${ICON.more}</button></div></div>`;
 
   if (S.draft) {
@@ -548,7 +556,7 @@ function vToday() {
       <button class="btn mt8" data-a="forceTrain">還是想練，開始下一天</button></div>` + weekStrip();
   } else if (res.type === 'done') {
     const s = res.session;
-    h += `<div class="card p20 stack"><div class="kicker">✓ 今天已完成</div><h2 class="h-l">${esc(s.title)}</h2>
+    h += `<div class="card p20 stack"><div class="kicker ok">✓ 今天已完成</div><h2 class="h-l">${esc(s.title)}</h2>
       <div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · 總量 ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div>
       ${res.next ? `<div class="sub">下一次：${esc(res.next.name)}</div>` : ''}
       <button class="btn secondary mt8" data-a="forceTrain">再加練一次</button></div>` + weekStrip();
@@ -632,7 +640,7 @@ function vWorkout() {
   h += `<div id="rest-slot">${restCard()}</div>`;
 
   if (ex.starter) {
-    h += `<div class="suggest"><span>🌱</span><div>第一次練這個動作，先放了保守的起始重量，請依自己的狀況調整，從輕開始。</div></div>`;
+    h += `<div class="suggest"><span>${ICON.sprout}</span><div>第一次練這個動作，先放了保守的起始重量，請依自己的狀況調整，從輕開始。</div></div>`;
   }
   h += `<div class="card" style="padding:12px"><div class="sets-head"><span>組</span><span>上次</span><span>重量 ${d.unit}</span><span>次數</span><span>完成</span></div>`;
   ex.sets.forEach((s, j) => {
@@ -647,7 +655,7 @@ function vWorkout() {
     ${ex.note ? `<div class="foot mt8">備註：${esc(ex.note)}</div>` : ''}</div>`;
 
   if (ex.sug != null) {
-    h += `<div class="suggest"><span>📈</span><div>上次 ${ex.lastCount} 組都做到 ${ex.max} 下（區間上限），這次建議加重到 <b class="accent">${num(ex.sug)} ${d.unit}</b>。</div></div>`;
+    h += `<div class="suggest"><span>${ICON.trend}</span><div>上次 ${ex.lastCount} 組都做到 ${ex.max} 下（區間上限），這次建議加重到 <b class="accent">${num(ex.sug)} ${d.unit}</b>。</div></div>`;
   }
 
   if (idx + 1 < d.exercises.length) {
@@ -723,7 +731,7 @@ function beep() {
 }
 function restDone() {
   if (S.settings.sound) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* ignore */ } }
-  toast('休息結束，準備下一組 💪');
+  toast('休息結束，準備下一組');
 }
 
 // 訓練中保持螢幕不熄滅（支援的瀏覽器才有效）
@@ -776,14 +784,14 @@ function vSummary(id) {
   const s = S.sessions.find((x) => x.id === id);
   if (!s) { go('today'); return null; }
   const prs = S.lastSummary?.id === id ? S.lastSummary.prs : [];
-  let h = `<div style="padding-top:28px"><div style="font-size:44px">🏆</div><h1 class="h-xl">訓練完成！</h1>
+  let h = `<div style="padding-top:28px"><div class="trophy">${ICON.trophy}</div><h1 class="h-xl">訓練完成！</h1>
     <div class="sub">${esc(s.title)} · ${Fmt.monthDay(new Date(s.start))}</div></div>
     <div class="stats mt16">
       <div class="stat"><div class="k">訓練時間</div><div class="v">${Fmt.minutes(s.end - s.start)}</div></div>
       <div class="stat"><div class="k">總訓練量</div><div class="v">${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div>
       <div class="stat"><div class="k">完成組數</div><div class="v">${doneSets(s).length} / ${s.sets.length}</div></div></div>`;
   if (prs.length) {
-    h += `<div class="card hl stack"><div class="kicker">🏅 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${wText(p.kg)} × ${p.reps} 下</div>`).join('')}</div>`;
+    h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${wText(p.kg)} × ${p.reps} 下</div>`).join('')}</div>`;
   }
   h += `<div class="card p0 list">${groups(s).map((g) => `<div class="item"><span class="grow">${esc(g.name)}</span><span class="sub mono small">${bestText(g.sets)}</span></div>`).join('')}</div>`;
   h += `<h2 class="h-s mt16">今天感覺如何？</h2><div class="chips mt8">${FEELINGS.map((f) =>
@@ -803,7 +811,7 @@ function bestText(sets) {
 // ============================================================
 function vPlans() {
   const mine = S.routines.find((r) => r.source === 'mine');
-  let h = topbar({ title: '', right: `<button class="navbtn" data-a="go" data-to="library">📚 動作庫</button>` });
+  let h = topbar({ title: '', right: `<button class="navbtn" data-a="go" data-to="library">${ICON.book} 動作庫</button>` });
   h += `<h1 class="big-title">菜單</h1>`;
   h += `<div class="seg" style="margin-bottom:14px">${[['mine', '我的課表'], ['auto', 'App 推薦']].map(([k, t]) =>
     `<button data-a="plansSeg" data-v="${k}" aria-pressed="${ui.plansSeg === k}">${t}</button>`).join('')}</div>`;
@@ -811,7 +819,7 @@ function vPlans() {
   if (!mine) return h + `<button class="btn" data-a="createMine">建立我的課表</button>`;
   h += routineSection(mine);
   h += `<button class="btn secondary" data-a="addDay" data-id="${mine.id}">＋ 新增空白的一天</button><div class="mt8"></div>
-    <button class="btn secondary" data-a="menuPicker">📚 從菜單庫加入一天</button>
+    <button class="btn secondary" data-a="menuPicker">${ICON.book} 從菜單庫加入一天</button>
     <p class="foot mt8">想換一週練幾天或整組課表，到「App 推薦」挑一個組合。<button class="link" data-a="plansSeg" data-v="auto">前往 App 推薦</button></p>`;
   return h;
 }
@@ -848,7 +856,7 @@ function recommendSection() {
       <button class="btn ${inUse ? 'secondary' : ''}" data-a="useCombo" data-key="${c.key}" data-n="${n}">${inUse ? '重新套用到我的課表' : '套用到我的課表'}</button></div>`;
   }
   h += `<div class="section-title"><h2>菜單庫</h2><span class="small sub">單日菜單</span></div>
-    <button class="card row" style="width:100%;text-align:left" data-a="go" data-to="menus"><span class="ex-icon">📚</span>
+    <button class="card row" style="width:100%;text-align:left" data-a="go" data-to="menus"><span class="ex-icon">${ICON.book}</span>
       <div class="grow"><div class="h-s">打開菜單庫</div><div class="foot">${PRESET_MENUS.length} 組預設・${libraryMenus().length} 組自建，例如腿日、推日、全身</div></div><span class="chev">${ICON.chev}</span></button>
     <button class="btn secondary" data-a="newMenu">＋ 自建單日菜單</button><div class="mt8"></div>`;
   return h;
@@ -941,7 +949,7 @@ function vDayEditor(rid, did) {
   if (r.active && !d.weekdays.length && nextDay(r)?.id !== d.id) {
     h += `<button class="btn secondary" data-a="setNext" data-rid="${rid}" data-did="${did}">設為下一次要練的菜單</button><div class="mt8"></div>`;
   }
-  h += `<button class="btn secondary" data-a="saveToLibrary" data-rid="${rid}" data-did="${did}">📚 存到菜單庫</button>
+  h += `<button class="btn secondary" data-a="saveToLibrary" data-rid="${rid}" data-did="${did}">${ICON.book} 存到菜單庫</button>
     <div class="group-foot">存到菜單庫之後，之後可以在「App 推薦 → 菜單庫」找到，再加回任何一天。</div><div class="mt8"></div>`;
   h += `<button class="btn secondary danger" data-a="deleteDay" data-rid="${rid}" data-did="${did}">刪除這天</button>`;
   return h;
@@ -1160,7 +1168,7 @@ function vMe() {
   const sw = (k, label) => `<label class="fr"><span class="grow">${label}</span><span class="switch"><input type="checkbox" data-ch="setting" data-k="${k}" ${st[k] ? 'checked' : ''}><span></span></span></label>`;
   return `<h1 class="big-title" style="margin-top:14px">我的</h1>
     <button class="card row" style="width:100%;text-align:left" data-a="editProfile">
-      <span class="ex-icon" style="background:var(--accent);border-radius:50%;width:48px;height:48px;font-size:24px">🏋️</span>
+      <span class="ex-icon" style="background:var(--accent);border-radius:50%;width:48px;height:48px;font-size:24px;color:var(--on-accent)">${ICON.barbell}</span>
       <div class="grow"><div class="h-s">目標：${GOALS[st.goal][0]}</div><div class="foot">每週 ${st.days} 天・每次 ${st.minutes} 分鐘・${ACCESS[st.equipment][0]}・${LEVELS[st.level][1]}</div></div>
       <span class="chev">${ICON.chev}</span></button>
     <div class="group-label">外觀</div><div class="form-group" style="padding:10px 12px"><div class="seg">${Object.entries(APPEARANCE).map(([k, t]) =>
