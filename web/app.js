@@ -246,10 +246,8 @@ function migrate(state) {
 // ---------- 課表 ----------
 const daySets = (day) => day.items.reduce((a, it) => a + it.sets, 0);
 const dayCountLine = (day) => `${day.items.length} 個動作・${daySets(day)} 組`;
-const dayMinutes = (day) => {
-  const sec = day.items.reduce((a, it) => a + it.sets * (45 + it.rest), 0);
-  return Math.max(5, Math.round(sec / 60 / 5) * 5);
-};
+const daySec = (day) => day.items.reduce((a, it) => a + it.sets * (45 + it.rest), 0);
+const dayMinutes = (day) => Math.max(5, Math.round(daySec(day) / 60 / 5) * 5);
 const dayPreview = (day) => {
   const names = day.items.map((it) => exById(it.ex)?.name).filter(Boolean);
   return names.slice(0, 3).join('、') + (names.length > 3 ? '…' : '');
@@ -353,7 +351,24 @@ function autoWeekdays(days) {
   if (days === 5) return [[1], [2], [3], [5], [6]];
   return [[1], [2], [3], [4], [5], [6]];
 }
-const exerciseCount = (min) => (min < 40 ? 4 : min < 55 ? 5 : 7);
+/** 把一天的菜單調到接近可用時間（含組間休息）：太長先減動作再減組數，太短就加組數 */
+function fitToMinutes(day, minutes, level) {
+  const limit = (minutes + 2) * 60; // 畫面以 5 分鐘為單位，容許多 2 分鐘
+  const items = day.items;
+  while (daySec(day) > limit && items.length > 3) items.pop();
+  while (daySec(day) > limit) {
+    const it = items.reduce((a, b) => (b.sets >= a.sets ? b : a));
+    if (it.sets <= 2) break;
+    it.sets--;
+  }
+  // 每個動作最多 4 組（新手 3 組），所以休息短的目標可能排不滿
+  const cap = level === 'beginner' ? 3 : 4;
+  for (;;) {
+    const can = items.filter((it) => it.sets < cap && daySec(day) + 45 + it.rest <= limit);
+    if (!can.length) break;
+    can.reduce((a, b) => (b.sets < a.sets ? b : a)).sets++;
+  }
+}
 function prescription(goal, level, index) {
   const main = index < 2; let p;
   switch (goal) {
@@ -376,12 +391,10 @@ function autoCombo(n, prefs = S.settings) {
 
   const [split, tpl] = templates(n, prefs.level);
   const wds = autoWeekdays(n);
-  const count = exerciseCount(prefs.minutes);
   const days = tpl.map((t, i) => {
     const day = { name: t.name, parts: t.parts, weekdays: wds[i] || [], items: [] };
     const used = new Set();
     for (const s of t.slots) {
-      if (day.items.length >= count) break;
       const c = bySlot[s] || [];
       if (!c.length) continue;
       let pick = null;
@@ -391,6 +404,7 @@ function autoCombo(n, prefs = S.settings) {
       const p = prescription(prefs.goal, prefs.level, day.items.length);
       day.items.push({ ex: pick.id, sets: p.sets, min: p.min, max: p.max, rest: p.rest });
     }
+    fitToMinutes(day, prefs.minutes, prefs.level);
     return day;
   });
   return {
@@ -411,13 +425,14 @@ function suggestKg(ex, last, plannedSets, repMax) {
   if (!last.length || last.length < plannedSets || !last.every((r) => r.reps >= repMax)) return null;
   const top = Math.max(...last.map((r) => r.kg));
   if (!(top > 0)) return null;
-  return top + (ex.part === '腿' ? 5 : 2.5);
+  const light = top < 20; // 小重量（例如側平舉）一次加 2.5 kg 太多
+  return top + (ex.part === '腿' ? (light ? 2.5 : 5) : (light ? 1 : 2.5));
 }
-function bestWeight(exId, sessions = S.sessions) {
-  let best = null;
-  for (const s of sessions) for (const r of s.sets) if (r.done && r.exId === exId) best = Math.max(best ?? 0, r.kg);
-  return best;
-}
+/** a 是否勝過 b：先比重量，重量相同再比次數（自體重動作就是比次數） */
+const beats = (a, b) => a.kg > b.kg + 0.01 || (Math.abs(a.kg - b.kg) <= 0.01 && a.reps > b.reps);
+const bestOf = (sets) => sets.reduce((a, r) => (r.done && r.reps > 0 && (!a || beats(r, a)) ? r : a), null);
+const bestSet = (exId) => bestOf(S.sessions.flatMap((s) => s.sets.filter((r) => r.exId === exId)));
+const setText = (r) => (r.kg > 0 ? `${wText(r.kg)} × ${r.reps} 下` : `${r.reps} 下`);
 const doneSets = (s) => s.sets.filter((r) => r.done);
 const volumeKg = (s) => doneSets(s).reduce((a, r) => a + r.kg * r.reps, 0);
 function groups(s) {
@@ -434,7 +449,7 @@ function groups(s) {
 // 畫面狀態（不存檔）
 // ============================================================
 const ui = {
-  plansSeg: 'mine', recDays: null, menuFilter: '全部', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null,
+  plansSeg: 'mine', recDays: null, menuFilter: '全部', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null, chartMode: 'top',
   ob: null, picker: null, sheet: null, lastRoute: ''
 };
 
@@ -543,7 +558,7 @@ function vToday() {
     h += `<div class="card p0 list">${d.items.map((it, i) => {
       const ex = exById(t.swaps[it.id] || it.ex);
       const last = ex ? lastSets(ex) : [];
-      const lastText = last.length ? wText(Math.max(...last.map((r) => r.kg))) : '—';
+      const lastText = last.length ? (last.some((r) => r.kg > 0) ? wText(Math.max(...last.map((r) => r.kg))) : `${Math.max(...last.map((r) => r.reps))} 下`) : '—';
       return `<div class="item"><span class="num-dot">${i + 1}</span>
         <button class="grow" style="text-align:left" data-a="exSheet" data-id="${ex ? esc(ex.id) : ''}">
           <div class="name">${esc(ex?.name || '（動作已刪除）')} ${t.swaps[it.id] ? '<span class="badge">已換</span>' : ''}</div>
@@ -751,13 +766,9 @@ function finishWorkout() {
   const end = Date.now();
   const prs = [];
   for (const ex of d.exercises) {
-    const done = ex.sets.filter((s) => s.done);
-    if (!done.length) continue;
-    const best = done.reduce((a, b) => (+b.w > +a.w ? b : a));
-    if (!(+best.w > 0)) continue;
-    const bestKg = toKg(+best.w, d.unit);
-    const prior = bestWeight(ex.exId);
-    if (prior != null && bestKg > prior + 0.01) prs.push({ name: ex.name, kg: bestKg, reps: +best.r || 0 });
+    const best = bestOf(ex.sets.map((s) => ({ done: s.done, kg: toKg(+s.w || 0, d.unit), reps: Math.max(0, Math.round(+s.r || 0)) })));
+    const prior = bestSet(ex.exId);
+    if (best && prior && beats(best, prior)) prs.push({ name: ex.name, kg: best.kg, reps: best.reps });
   }
   const session = {
     id: uid(), title: d.title, parts: d.parts, routineName: d.routineName, dayId: d.dayId, start: d.start, end, feeling: null,
@@ -792,7 +803,7 @@ function vSummary(id) {
       <div class="stat"><div class="k">總訓練量</div><div class="v">${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div>
       <div class="stat"><div class="k">完成組數</div><div class="v">${doneSets(s).length} / ${s.sets.length}</div></div></div>`;
   if (prs.length) {
-    h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${wText(p.kg)} × ${p.reps} 下</div>`).join('')}</div>`;
+    h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${setText(p)}</div>`).join('')}</div>`;
   }
   h += `<div class="card p0 list">${groups(s).map((g) => `<div class="item"><span class="grow">${esc(g.name)}</span><span class="sub mono small">${bestText(g.sets)}</span></div>`).join('')}</div>`;
   h += `<h2 class="h-s mt16">今天感覺如何？</h2><div class="chips mt8">${FEELINGS.map((f) =>
@@ -801,10 +812,8 @@ function vSummary(id) {
   return h;
 }
 function bestText(sets) {
-  const done = sets.filter((r) => r.done);
-  if (!done.length) return '未完成';
-  const b = done.reduce((a, x) => (x.kg > a.kg || (x.kg === a.kg && x.reps > a.reps) ? x : a));
-  return `${wText(b.kg)} × ${b.reps}`;
+  const b = bestOf(sets);
+  return b ? setText(b) : '未完成';
 }
 
 // ============================================================
@@ -1025,12 +1034,12 @@ function vLibrary() {
 }
 
 function exDetailBody(e) {
-  const best = bestWeight(e.id);
+  const best = bestSet(e.id);
   return `<div class="detail-hero">${poseSvg(e.id, matchMedia('(prefers-reduced-motion: reduce)').matches) || exIcon(e)}</div>
     <h1 class="h-xl">${esc(e.name)}</h1>${e.en ? `<div class="sub">${esc(e.en)}</div>` : ''}
     <div class="chips mt12"><span class="badge">${esc(e.part)}</span><span class="badge">${esc(e.equipment)}</span>
       ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}</div>
-    ${best != null ? `<div class="card row mt16"><span class="grow sub">個人最佳</span><b class="h-s">${wText(best)}</b></div>` : ''}
+    ${best ? `<div class="card row mt16"><span class="grow sub">個人最佳</span><b class="h-s">${setText(best)}</b></div>` : ''}
     ${e.steps?.length ? `<h2 class="h-s mt16">動作步驟</h2><ul class="ol">${e.steps.map((s, i) => `<li><b>${i + 1}</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}
     ${e.mistakes?.length ? `<h2 class="h-s mt16">常見錯誤</h2><ul class="ol">${e.mistakes.map((s) => `<li><b>•</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}`;
 }
@@ -1087,59 +1096,65 @@ function vHistory() {
       <div class="grow"><div class="h-s">${esc(s.title)}</div><div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div><span class="chev">${ICON.chev}</span></button>`).join('')
       : `<div class="foot" style="margin-bottom:14px">這天沒有訓練。</div>`;
   }
-  // 重量曲線
+  // 進步曲線
   const trainedIds = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
   const trainedEx = allExercises().filter((e) => trainedIds.has(e.id)).sort((a, b) => sortIndex(a) - sortIndex(b));
   const ce = trainedEx.find((e) => e.id === ui.chartEx) || trainedEx[0];
   if (ce) {
-    const pts = [...S.sessions].reverse().map((s) => {
-      const sets = s.sets.filter((r) => r.done && r.exId === ce.id);
-      if (!sets.length) return null;
-      return { t: s.start, kg: disp(Math.max(...sets.map((r) => r.kg))), vol: disp(sets.reduce((a, r) => a + r.kg * r.reps, 0)) };
-    }).filter(Boolean);
+    const hist = [...S.sessions].reverse().map((s) => ({ t: s.start, sets: s.sets.filter((r) => r.done && r.exId === ce.id) })).filter((x) => x.sets.length);
+    // 從沒用過重量的動作（自體重）改看次數
+    const byReps = hist.every((x) => x.sets.every((r) => !(r.kg > 0)));
+    const u = byReps ? '下' : unit();
+    const modes = byReps ? { top: '最高次數', vol: '總次數' } : { top: '最高重量', vol: '總訓練量' };
+    const val = ui.chartMode === 'vol'
+      ? (sets) => (byReps ? sets.reduce((a, r) => a + r.reps, 0) : Math.round(disp(sets.reduce((a, r) => a + r.kg * r.reps, 0))))
+      : (sets) => (byReps ? Math.max(...sets.map((r) => r.reps)) : disp(Math.max(...sets.map((r) => r.kg))));
+    const pts = hist.map((x) => ({ t: x.t, v: val(x.sets) }));
+    const last = pts[pts.length - 1];
+    const fmt = (v) => (ui.chartMode === 'vol' ? Fmt.grouped(v) : num(v));
     let trend = '';
     if (pts.length > 1) {
-      const weeks = Math.max(1, Math.floor((pts[pts.length - 1].t - pts[0].t) / 604800000));
-      const diff = pts[pts.length - 1].kg - pts[0].kg;
-      trend = `<span class="small accent" style="font-weight:700">${diff >= 0 ? '+' : ''}${num(diff)} ${unit()} / ${weeks} 週</span>`;
+      const weeks = Math.max(1, Math.floor((last.t - pts[0].t) / 604800000));
+      const diff = last.v - pts[0].v;
+      trend = `<span class="small accent" style="font-weight:700">${diff >= 0 ? '+' : '−'}${fmt(Math.abs(diff))} ${u} / ${weeks} 週</span>`;
     }
-    const last = pts[pts.length - 1];
-    h += `<div class="section-title"><h2>重量曲線</h2>${trend}</div><div class="card">
+    h += `<div class="section-title"><h2>進步曲線</h2>${trend}</div><div class="card">
       <select class="input" data-ch="chartEx" style="margin-bottom:10px">${trainedEx.map((e) => `<option value="${esc(e.id)}" ${e.id === ce.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
-      ${chartSVG(pts)}
-      <div class="foot mt8">最近一次：${Fmt.short(new Date(last.t))}　${num(last.kg)} ${unit()}・訓練量 ${Fmt.grouped(last.vol)} ${unit()}</div></div>`;
+      <div class="seg" style="margin-bottom:10px">${Object.entries(modes).map(([k, t]) => `<button data-a="chartMode" data-v="${k}" aria-pressed="${ui.chartMode === k}">${t}</button>`).join('')}</div>
+      ${chartSVG(pts, `${modes[ui.chartMode]}變化圖`)}
+      <div class="foot mt8">最近一次：${Fmt.short(new Date(last.t))}　${fmt(last.v)} ${u}</div></div>`;
   } else {
-    h += `<div class="card"><div class="h-s">還沒有紀錄</div><div class="foot mt8">完成第一次訓練後，這裡會顯示每個動作的重量曲線與個人最佳紀錄。</div></div>`;
+    h += `<div class="card"><div class="h-s">還沒有紀錄</div><div class="foot mt8">完成第一次訓練後，這裡會顯示每個動作的進步曲線與個人最佳紀錄。</div></div>`;
   }
   // 個人最佳
   const prs = prList();
   if (prs.length) {
     h += `<div class="section-title"><h2>個人最佳紀錄</h2>${prs.length > 5 ? `<button class="link" data-a="go" data-to="prs">全部</button>` : ''}</div>
-      <div class="card p0 list">${prs.slice(0, 5).map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${wText(p.kg)}</b></div>`).join('')}</div>`;
+      <div class="card p0 list">${prs.slice(0, 5).map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${setText(p)}</b></div>`).join('')}</div>`;
   }
   return h;
 }
 function prList() {
   const ids = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
-  return [...ids].map((id) => ({ e: exById(id), kg: bestWeight(id) })).filter((p) => p.e && p.kg != null).sort((a, b) => b.kg - a.kg);
+  return [...ids].map((id) => ({ e: exById(id), ...bestSet(id) })).filter((p) => p.e && p.reps).sort((a, b) => b.kg - a.kg || b.reps - a.reps);
 }
 function vPRList() {
   return topbar({ left: backBtn('history', '紀錄'), title: '個人最佳紀錄' }) +
-    `<div class="card p0 list">${prList().map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${wText(p.kg)}</b></div>`).join('')}</div>`;
+    `<div class="card p0 list">${prList().map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${setText(p)}</b></div>`).join('')}</div>`;
 }
-function chartSVG(pts) {
+function chartSVG(pts, label) {
   const W = 320, H = 170, L = 36, R = 10, T = 12, B = 24;
   if (pts.length === 1) pts = [pts[0], { ...pts[0], t: pts[0].t + 1 }];
-  const ys = pts.map((p) => p.kg); let lo = Math.min(...ys), hi = Math.max(...ys);
+  const ys = pts.map((p) => p.v); let lo = Math.min(...ys), hi = Math.max(...ys);
   if (hi - lo < 1) { lo -= 2.5; hi += 2.5; }
   const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi += pad;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   const x = (t) => L + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * (W - L - R);
   const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(Math.round(v * 2) / 2)}</text>`; }).join('');
-  const line = pts.map((p) => `${x(p.t).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="重量變化圖">${grid}
-    <polyline class="ln" points="${line}"/>${pts.map((p) => `<circle class="pt" cx="${x(p.t)}" cy="${y(p.kg)}" r="3.5"/>`).join('')}
+  const line = pts.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}">${grid}
+    <polyline class="ln" points="${line}"/>${pts.map((p) => `<circle class="pt" cx="${x(p.t)}" cy="${y(p.v)}" r="3.5"/>`).join('')}
     <text class="lbl" x="${L}" y="${H - 6}">${Fmt.short(new Date(t0))}</text><text class="lbl" x="${W - R}" y="${H - 6}" text-anchor="end">${Fmt.short(new Date(t1))}</text></svg>`;
 }
 
@@ -1578,6 +1593,7 @@ const A = {
   customList() { ui.libFilter = '自訂'; ui.libSearch = ''; go('library'); },
 
   // 紀錄
+  chartMode(d) { ui.chartMode = d.v; render(); },
   histMonth(d) { const m = ui.histMonth; ui.histMonth = new Date(m.getFullYear(), m.getMonth() + (+d.d), 1); ui.histSel = null; render(); },
   histDay(d) { const t = new Date(+d.t); ui.histSel = ui.histSel && sameDay(ui.histSel, t) ? null : t; render(); },
   deleteSession(d) {
