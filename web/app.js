@@ -3,7 +3,7 @@
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS } from './data.js';
 import { poseSvg } from './poses.js';
 
-const APP_VERSION = '1.2.0（網頁版）';
+const APP_VERSION = '1.3.0（網頁版）';
 const STORE_KEY = 'todayWorkout.v1';
 
 // ============================================================
@@ -24,6 +24,7 @@ const ACCESS = {
   bodyweight: ['徒手', '不需要任何器材', ['自體重']]
 };
 const APPEARANCE = { dark: '深色', light: '淺色', system: '跟隨系統' };
+const RUN_TYPES = { treadmill: '跑步機', outdoor: '戶外跑步' };
 const FEELINGS = ['太輕鬆', '剛剛好', '太吃力'];
 const WD = ['一', '二', '三', '四', '五', '六', '日'];
 const LB_PER_KG = 2.20462;
@@ -82,6 +83,7 @@ function defaults() {
     favs: [],         // 收藏的動作 id
     routines: [],     // 課表
     sessions: [],     // 訓練紀錄（新 → 舊）
+    runs: [],         // 跑步紀錄（新 → 舊），和重訓分開存，沒重訓的日子也能記
     today: null,      // 只對今天有效的調整
     draft: null,      // 進行中的訓練（關掉 App 也會保留）
     lastSummary: null
@@ -445,6 +447,33 @@ function groups(s) {
   return out;
 }
 
+// ---------- 跑步（有氧） ----------
+const runsOn = (d) => S.runs.filter((r) => sameDay(r.start, d));
+const sumOf = (list, f) => list.reduce((a, x) => a + (x[f] || 0), 0);
+const kmText = (km) => `${+km.toFixed(2)} 公里`;
+/** 配速與時速；沒填距離就沒有 */
+function paceText(sec, km) {
+  if (!(sec > 0 && km > 0)) return '';
+  const p = Math.round(sec / km);
+  return `配速 ${Math.floor(p / 60)}:${String(p % 60).padStart(2, '0')} /公里・時速 ${(km / (sec / 3600)).toFixed(1)} 公里`;
+}
+const runMeta = (r) => [Fmt.clock(r.sec), r.km > 0 && kmText(r.km), r.incline > 0 && `坡度 ${r.incline}%`].filter(Boolean).join(' · ');
+const runRow = (r, showDate) => `<button class="item" data-a="runSheet" data-id="${esc(r.id)}"><span class="ex-icon">${ICON.run}</span>
+  <div class="grow"><div class="name">${showDate ? `${Fmt.short(new Date(r.start))} ` : ''}${RUN_TYPES[r.type] || '跑步'}</div><div class="meta">${runMeta(r)}</div>
+  ${r.km > 0 ? `<div class="meta">${paceText(r.sec, r.km)}</div>` : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`;
+/** 某一天的跑步清單＋新增按鈕（今日、完成摘要、紀錄共用） */
+function runCard(date) {
+  return `<div class="card p0 list">${runsOn(date).map((r) => runRow(r)).join('')}
+    <button class="item accent" style="font-weight:700" data-a="runSheet" data-t="${startOfDay(date).getTime()}">＋ 記錄跑步</button></div>`;
+}
+/** 讀取跑步表單；空白的數字當成 0，看不懂的是 NaN */
+function readRunForm() {
+  const f = $('#run-form').elements;
+  const n = (k) => { const v = f[k].value.trim().replace(',', '.'); return v ? Number(v) : 0; };
+  return { sec: Math.round(n('min') * 60 + n('sec')), km: n('km'), incline: n('incline'), date: f.date.value, note: f.note.value.trim() };
+}
+const dateInputValue = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 // ============================================================
 // 畫面狀態（不存檔）
 // ============================================================
@@ -477,6 +506,7 @@ const ICON = {
   machine: ico('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
   cable: ico('<circle cx="12" cy="8" r="3"/><path d="M9 8H6v12M15 8h3v6"/>'),
   body: ico('<circle cx="12" cy="5" r="2"/><path d="M12 7v6M7 10l5 1 5-1M9 21l3-8 3 8"/>'),
+  run: ico('<circle cx="15" cy="4.5" r="2"/><path d="M6 10l3-3 4 1-2.5 5 3.5 3v5M10.5 13L8.5 17H4M13 8l2 3h4"/>'),
   help: ico('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>'),
   trophy: ico('<path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 13v4M8 21h8M10 17h4"/>'),
   sprout: ico('<path d="M12 20v-8M12 12c0-4 3-6 7-6 0 4-3 6-7 6zM12 14c0-3-2-5-6-5 0 3 2 5 6 5z"/>'),
@@ -498,12 +528,12 @@ function go(path) { location.hash = '#/' + path; }
 function render() {
   if (!S.settings.onboarded && route().name !== 'onboarding') { ui.ob = null; go('onboarding'); return; }
   const r = route();
-  const tabRoutes = { today: 'today', plans: 'plans', menus: 'plans', menu: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', me: 'me' };
+  const tabRoutes = { today: 'today', plans: 'plans', menus: 'plans', menu: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', runs: 'history', me: 'me' };
   const fullscreen = ['workout', 'summary', 'onboarding'].includes(r.name);
   document.body.classList.toggle('no-tabs', fullscreen);
   const views = {
     today: vToday, plans: vPlans, menus: vMenus, menu: vMenuPreset, day: vDayEditor, item: vItemEditor, library: vLibrary, ex: vExercise, 'custom-new': vCustomForm,
-    history: vHistory, session: vSession, prs: vPRList, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
+    history: vHistory, session: vSession, prs: vPRList, runs: vRunList, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
   };
   const fn = views[r.name] || vToday;
   let html;
@@ -581,6 +611,7 @@ function vToday() {
       <div class="sub">到「菜單」分頁建立自己的菜單，或使用 App 推薦的課表。</div>
       <button class="btn" data-a="autoPlan">幫我自動安排</button></div>`;
   }
+  h += `<div class="section-title"><h2>有氧・跑步</h2></div>${runCard(new Date())}`;
   // 安裝提示：練過一次之後才出現，放在最底，不擋住「開始訓練」
   if (!isStandalone() && !S.settings.hideInstallTip && S.sessions.length) {
     h += `<div class="banner"><div class="grow"><b>加到主畫面，用起來像 App</b>在 Safari 點下方的 ${ICON.share}「分享」→「加入主畫面」。</div>
@@ -596,9 +627,10 @@ function weekStrip() {
     const d = addDays(start, i);
     const trained = S.sessions.some((s) => sameDay(s.start, d));
     const isToday = sameDay(d, today);
-    const cls = trained ? `done${isToday && ui.stampToday ? ' pop' : ''}` : isToday ? 'today' : '';
+    const ran = runsOn(d).length > 0;
+    const cls = (trained ? `done${isToday && ui.stampToday ? ' pop' : ''}` : isToday ? 'today' : '') + (ran ? ' ran' : '');
     const txt = trained ? '✓' : isToday ? '今' : d < today ? '–' : '';
-    h += `<div class="d" aria-label="星期${WD[i]}${trained ? '，有訓練' : ''}"><span>${WD[i]}</span><span class="dot ${cls}">${txt}</span></div>`;
+    h += `<div class="d" aria-label="星期${WD[i]}${trained ? '，有訓練' : ''}${ran ? '，有跑步' : ''}"><span>${WD[i]}</span><span class="dot ${cls}">${txt}</span></div>`;
   }
   ui.stampToday = false;
   return h + '</div>';
@@ -806,6 +838,7 @@ function vSummary(id) {
     h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${setText(p)}</div>`).join('')}</div>`;
   }
   h += `<div class="card p0 list">${groups(s).map((g) => `<div class="item"><span class="grow">${esc(g.name)}</span><span class="sub mono small">${bestText(g.sets)}</span></div>`).join('')}</div>`;
+  h += `<div class="section-title"><h2>重訓後有跑步嗎？</h2></div>${runCard(new Date(s.start))}`;
   h += `<h2 class="h-s mt16">今天感覺如何？</h2><div class="chips mt8">${FEELINGS.map((f) =>
     `<button class="chip" data-a="feeling" data-id="${s.id}" data-v="${f}" aria-pressed="${s.feeling === f}">${f}</button>`).join('')}</div>
     <button class="btn mt16" data-a="go" data-to="today">儲存並回到首頁</button>`;
@@ -1079,22 +1112,33 @@ function vHistory() {
   const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
   const offset = weekdayOf(first) - 1;
   const trained = new Set(S.sessions.filter((s) => inMonth(new Date(s.start), m)).map((s) => new Date(s.start).getDate()));
+  const monthRuns = S.runs.filter((x) => inMonth(new Date(x.start), m));
+  const ranDays = new Set(monthRuns.map((x) => new Date(x.start).getDate()));
   h += `<div class="card"><div class="row between" style="margin-bottom:10px">
     <button class="icon-btn" data-a="histMonth" data-d="-1" aria-label="上個月">${ICON.back}</button>
     <b>${Fmt.month(m)}</b><button class="icon-btn" data-a="histMonth" data-d="1" aria-label="下個月" style="transform:scaleX(-1)">${ICON.back}</button></div>
     <div class="cal-grid">${WD.map((w) => `<span class="h">${w}</span>`).join('')}${'<span></span>'.repeat(offset)}`;
   for (let d = 1; d <= days; d++) {
     const date = new Date(m.getFullYear(), m.getMonth(), d);
-    const cls = [trained.has(d) && 'trained', sameDay(date, now) && 'today', ui.histSel && sameDay(ui.histSel, date) && 'sel'].filter(Boolean).join(' ');
-    h += `<button class="${cls}" data-a="histDay" data-t="${date.getTime()}">${d}</button>`;
+    const cls = [trained.has(d) && 'trained', ranDays.has(d) && 'ran', sameDay(date, now) && 'today', ui.histSel && sameDay(ui.histSel, date) && 'sel'].filter(Boolean).join(' ');
+    h += `<button class="${cls}" data-a="histDay" data-t="${date.getTime()}" aria-label="${d} 日${trained.has(d) ? '，有訓練' : ''}${ranDays.has(d) ? '，有跑步' : ''}">${d}</button>`;
   }
-  h += `</div></div>`;
+  h += `</div>${ranDays.size ? '<div class="foot mt12"><span class="run-dot"></span>有跑步的日子</div>' : ''}</div>`;
   if (ui.histSel) {
     const list = S.sessions.filter((s) => sameDay(s.start, ui.histSel));
     h += `<div class="section-title"><h2>${Fmt.monthDay(ui.histSel)}</h2></div>`;
     h += list.length ? list.map((s) => `<button class="card row" style="width:100%;text-align:left" data-a="go" data-to="session/${s.id}">
       <div class="grow"><div class="h-s">${esc(s.title)}</div><div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div><span class="chev">${ICON.chev}</span></button>`).join('')
-      : `<div class="foot" style="margin-bottom:14px">這天沒有訓練。</div>`;
+      : `<div class="foot" style="margin-bottom:14px">這天沒有重訓。</div>`;
+    const dayRuns = runsOn(ui.histSel);
+    if (startOfDay(ui.histSel) <= now) h += runCard(ui.histSel);
+    else if (dayRuns.length) h += `<div class="card p0 list">${dayRuns.map((x) => runRow(x)).join('')}</div>`;
+  }
+  // 跑步
+  if (S.runs.length) {
+    h += `<div class="section-title"><h2>跑步</h2><button class="link" data-a="go" data-to="runs">全部</button></div>
+      <div class="stats">${[['次數', `${monthRuns.length} 次`], ['時間', `${Math.round(sumOf(monthRuns, 'sec') / 60)} 分`], ['距離', kmText(sumOf(monthRuns, 'km'))]]
+        .map(([k, v]) => `<div class="stat"><div class="k">${m.getMonth() + 1} 月${k}</div><div class="v">${v}</div></div>`).join('')}</div>`;
   }
   // 進步曲線
   const trainedIds = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
@@ -1142,6 +1186,10 @@ function vPRList() {
   return topbar({ left: backBtn('history', '紀錄'), title: '個人最佳紀錄' }) +
     `<div class="card p0 list">${prList().map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${setText(p)}</b></div>`).join('')}</div>`;
 }
+function vRunList() {
+  return topbar({ left: backBtn('history', '紀錄'), title: '跑步紀錄' }) +
+    (S.runs.length ? `<div class="card p0 list">${S.runs.map((r) => runRow(r, true)).join('')}</div>` : '<div class="empty">還沒有跑步紀錄</div>');
+}
 function chartSVG(pts, label) {
   const W = 320, H = 170, L = 36, R = 10, T = 12, B = 24;
   if (pts.length === 1) pts = [pts[0], { ...pts[0], t: pts[0].t + 1 }];
@@ -1172,6 +1220,7 @@ function vSession(id) {
       `<div class="fr"><span class="grow sub">第 ${r.idx + 1} 組</span><span class="mono">${wText(r.kg)} × ${r.reps}</span><span style="width:22px;text-align:center" class="${r.done ? 'accent' : 'sub'}">${r.done ? '●' : '○'}</span></div>`).join('')}
       ${g.sets[0]?.note ? `<div class="fr foot">備註：${esc(g.sets[0].note)}</div>` : ''}</div>`;
   }
+  h += `<div class="group-label">當天的跑步</div>${runCard(new Date(s.start))}`;
   h += `<button class="btn secondary danger mt16" data-a="deleteSession" data-id="${s.id}">刪除這筆紀錄</button>`;
   return h;
 }
@@ -1301,12 +1350,16 @@ async function shareFile(name, text, type) {
 function csvText() {
   const escCsv = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const p = (n) => String(n).padStart(2, '0');
-  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註'];
-  for (const s of [...S.sessions].reverse()) {
+  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註,時間(分),距離(km),坡度(%)'];
+  for (const s of [...S.sessions, ...S.runs].sort((a, b) => a.start - b.start)) {
     const d = new Date(s.start);
     const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    if (!s.sets) { // 跑步
+      lines.push([ds, '有氧', RUN_TYPES[s.type] || '跑步', '', '', '', '是', s.note || '', String(+(s.sec / 60).toFixed(2)), s.km ? String(s.km) : '', s.incline ? String(s.incline) : ''].map(escCsv).join(','));
+      continue;
+    }
     for (const r of [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx)) {
-      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || ''].map(escCsv).join(','));
+      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || '', '', '', ''].map(escCsv).join(','));
     }
   }
   return '\uFEFF' + lines.join('\n');
@@ -1449,6 +1502,51 @@ const A = {
     else finishWorkout();
   },
   feeling(d) { const s = S.sessions.find((x) => x.id === d.id); if (s) { s.feeling = s.feeling === d.v ? null : d.v; save(); render(); } },
+
+  // 跑步
+  runSheet(d) {
+    const r = S.runs.find((x) => x.id === d.id);
+    const type = r?.type || S.runs[0]?.type || 'treadmill';
+    const date = new Date(r ? r.start : +d.t);
+    const field = (k, label, v, mode = 'decimal') => `<label class="field grow"><span>${label}</span><input class="input" name="${k}" inputmode="${mode}" enterkeyhint="done" autocomplete="off" placeholder="0" value="${v || ''}" data-in="runForm"></label>`;
+    openSheet({
+      title: r ? '編輯跑步' : '記錄跑步', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+      right: `<button class="navbtn bold" data-a="saveRun">儲存</button>`,
+      body: `<form id="run-form" data-id="${r ? esc(r.id) : ''}" data-type="${type}" onsubmit="return false">
+        <div class="seg" style="margin-bottom:14px">${Object.entries(RUN_TYPES).map(([k, t]) => `<button type="button" data-a="runType" data-v="${k}" aria-pressed="${k === type}">${t}</button>`).join('')}</div>
+        <div class="row">${field('min', '時間（分）', r && Math.floor(r.sec / 60), 'numeric')}${field('sec', '秒（選填）', r && r.sec % 60, 'numeric')}</div>
+        <div class="row">${field('km', '距離（公里，選填）', r?.km)}<div class="grow ${type === 'treadmill' ? '' : 'hidden'}" id="run-incline">${field('incline', '坡度（%，選填）', r?.incline)}</div></div>
+        <div class="foot" id="run-pace" style="margin-bottom:12px">${r ? paceText(r.sec, r.km) : ''}</div>
+        <label class="field"><span>日期</span><input class="input" type="date" name="date" max="${dateInputValue(new Date())}" value="${dateInputValue(date)}"></label>
+        <label class="field"><span>備註（選填）</span><input class="input" name="note" autocomplete="off" placeholder="例如：間歇、膝蓋有點緊" value="${esc(r?.note)}"></label>
+        <button type="button" class="btn" data-a="saveRun">儲存</button>
+        ${r ? `<button type="button" class="btn secondary danger mt8" data-a="deleteRun" data-id="${esc(r.id)}">刪除這筆跑步</button>` : ''}</form>`
+    });
+  },
+  runType(d) {
+    $('#run-form').dataset.type = d.v;
+    document.querySelectorAll('[data-a="runType"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
+    $('#run-incline').classList.toggle('hidden', d.v !== 'treadmill');
+  },
+  saveRun() {
+    const { id, type } = $('#run-form').dataset; const v = readRunForm();
+    if (type !== 'treadmill') v.incline = 0;
+    if (!(v.sec > 0 && v.sec < 86400)) { toast('請填跑步時間'); $('#run-form').elements.min.focus(); return; }
+    if (!(v.km >= 0 && v.km <= 300)) { toast('距離請填 0–300 公里的數字'); $('#run-form').elements.km.focus(); return; }
+    if (!(v.incline >= 0 && v.incline <= 40)) { toast('坡度請填 0–40 的數字'); $('#run-form').elements.incline.focus(); return; }
+    const [y, mo, da] = v.date.split('-').map(Number); const now = new Date();
+    const day = new Date(y, mo - 1, da, 12);
+    if (!v.date || startOfDay(day) > now) { toast('請選今天或以前的日期'); return; }
+    const old = S.runs.find((x) => x.id === id);
+    // 同一天就保留原本的時間；補登過去的日子記在中午
+    const start = old && sameDay(old.start, day) ? old.start : sameDay(day, now) ? now.getTime() : day.getTime();
+    const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note };
+    S.runs = [run, ...S.runs.filter((x) => x !== old)].sort((a, b) => b.start - a.start);
+    save(); closeSheet(); render(); toast(old ? '已更新跑步紀錄' : `已記錄跑步 ${Fmt.clock(run.sec)}`);
+  },
+  deleteRun(d) {
+    actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.runs = S.runs.filter((x) => x.id !== d.id); save(); render(); } }]);
+  },
 
   // 菜單
   plansSeg(d) { ui.plansSeg = d.v; render(); },
@@ -1606,7 +1704,7 @@ const A = {
   setUnit(d) { S.settings.unit = d.v; save(); render(); },
   stepRest(d) { S.settings.defaultRest = clamp(S.settings.defaultRest + (+d.d), 30, 180); save(); render(); },
   exportCSV() {
-    if (!S.sessions.length) { toast('還沒有訓練紀錄'); return; }
+    if (!S.sessions.length && !S.runs.length) { toast('還沒有訓練紀錄'); return; }
     shareFile('今天練什麼-訓練紀錄.csv', csvText(), 'text/csv');
   },
   exportBackup() {
@@ -1658,6 +1756,7 @@ const IN = {
   setR(v, d) { const s = S.draft.exercises[S.draft.cur].sets[+d.j]; const n = parseInt(v, 10); s.r = isNaN(n) ? 0 : n; save(); },
   dayName(v, d) { findDay(d.rid, d.did).d.name = v; save(); },
   dayParts(v, d) { findDay(d.rid, d.did).d.parts = v; save(); },
+  runForm() { const v = readRunForm(); $('#run-pace').textContent = paceText(v.sec, v.km); },
   libSearch(v) { ui.libSearch = v; $('#lib-list').innerHTML = libList(); },
   pickerSearch(v) { ui.picker.q = v; $('#picker-list').innerHTML = pickerHTML(); }
 };
@@ -1671,7 +1770,7 @@ const CH = {
       try {
         const obj = JSON.parse(reader.result); const data = obj.data || obj;
         if (!data.settings || !Array.isArray(data.routines) || !Array.isArray(data.sessions)) throw new Error('格式不對');
-        actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄）。`, [{
+        actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄、${data.runs?.length || 0} 筆跑步紀錄）。`, [{
           label: '還原', danger: true, run: () => {
             const dd = defaults(); S = migrate({ ...dd, v: data.v || 1, ...data, settings: { ...dd.settings, ...data.settings } });
             save(); applyTheme(); go('today'); render(); toast('已還原備份');
@@ -1699,7 +1798,7 @@ document.addEventListener('change', (e) => {
   if (el) CH[el.dataset.ch]?.(el, el.dataset);
 });
 // 在數字輸入框按「完成」收起鍵盤
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.set-row input, .bare')) e.target.blur(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.set-row input, .bare, #run-form input')) e.target.blur(); });
 // 點進輸入框時全選，方便直接改數字
 document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row input')) setTimeout(() => e.target.select(), 0); });
 
