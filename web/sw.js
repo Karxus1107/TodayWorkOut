@@ -1,6 +1,6 @@
 // 離線快取：打開過一次之後，沒有網路也能用。
 // 每次更新網站檔案時，把 VERSION 改一下，手機就會抓新版。
-const VERSION = 'tw-2026-12-23-1';
+const VERSION = 'tw-2026-12-24-2';
 const SHELL = [
   './', './styles.css', './app.js', './data.js', './poses.js', './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-32.png'
