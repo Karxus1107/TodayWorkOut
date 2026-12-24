@@ -77,7 +77,7 @@ function defaults() {
     v: 3,
     settings: {
       onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
-      appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, hideInstallTip: false
+      appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, runGoal: 0, hideInstallTip: false
     },
     custom: [],       // 自訂動作
     favs: [],         // 收藏的動作 id
@@ -461,6 +461,17 @@ const runMeta = (r) => [Fmt.clock(r.sec), r.km > 0 && kmText(r.km), r.incline > 
 const runRow = (r, showDate) => `<button class="item" data-a="runSheet" data-id="${esc(r.id)}"><span class="ex-icon">${ICON.run}</span>
   <div class="grow"><div class="name">${showDate ? `${Fmt.short(new Date(r.start))} ` : ''}${RUN_TYPES[r.type] || '跑步'}</div><div class="meta">${runMeta(r)}</div>
   ${r.km > 0 ? `<div class="meta">${paceText(r.sec, r.km)}</div>` : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`;
+/** 本週（週一起算）的跑步目標進度；runGoal 為 0 代表沒設目標 */
+function runGoalCard() {
+  const goal = S.settings.runGoal;
+  if (!goal) return `<button class="card row" style="width:100%;text-align:left" data-a="runGoalSheet"><span class="grow">設定每週跑步目標</span><span class="chev">${ICON.chev}</span></button>`;
+  const from = startOfWeek(new Date()).getTime();
+  const n = S.runs.filter((r) => r.start >= from).length;
+  const ok = n >= goal; const left = 8 - weekdayOf(new Date()); // 含今天
+  return `<button class="card" style="display:block;width:100%;text-align:left" data-a="runGoalSheet" aria-label="本週跑步 ${n} 次，目標 ${goal} 次，點一下修改目標">
+    <div class="row between"><span class="h-s">本週跑步 <span class="mono">${n} / ${goal}</span> 次</span><span class="small ${ok ? 'kicker ok' : 'sub'}">${ok ? '✓ 本週達標' : `還差 ${goal - n} 次・剩 ${left} 天`}</span></div>
+    <div class="goal-bar ${ok ? 'ok' : ''}">${Array.from({ length: goal }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div></button>`;
+}
 /** 某一天的跑步清單＋新增按鈕（今日、完成摘要、紀錄共用） */
 function runCard(date) {
   return `<div class="card p0 list">${runsOn(date).map((r) => runRow(r)).join('')}
@@ -611,7 +622,7 @@ function vToday() {
       <div class="sub">到「菜單」分頁建立自己的菜單，或使用 App 推薦的課表。</div>
       <button class="btn" data-a="autoPlan">幫我自動安排</button></div>`;
   }
-  h += `<div class="section-title"><h2>有氧・跑步</h2></div>${runCard(new Date())}`;
+  h += `<div class="section-title"><h2>有氧・跑步</h2></div>${runGoalCard()}${runCard(new Date())}`;
   // 安裝提示：練過一次之後才出現，放在最底，不擋住「開始訓練」
   if (!isStandalone() && !S.settings.hideInstallTip && S.sessions.length) {
     h += `<div class="banner"><div class="grow"><b>加到主畫面，用起來像 App</b>在 Safari 點下方的 ${ICON.share}「分享」→「加入主畫面」。</div>
@@ -838,7 +849,7 @@ function vSummary(id) {
     h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${setText(p)}</div>`).join('')}</div>`;
   }
   h += `<div class="card p0 list">${groups(s).map((g) => `<div class="item"><span class="grow">${esc(g.name)}</span><span class="sub mono small">${bestText(g.sets)}</span></div>`).join('')}</div>`;
-  h += `<div class="section-title"><h2>重訓後有跑步嗎？</h2></div>${runCard(new Date(s.start))}`;
+  h += `<div class="section-title"><h2>重訓後有跑步嗎？</h2></div>${S.settings.runGoal ? runGoalCard() : ''}${runCard(new Date(s.start))}`;
   h += `<h2 class="h-s mt16">今天感覺如何？</h2><div class="chips mt8">${FEELINGS.map((f) =>
     `<button class="chip" data-a="feeling" data-id="${s.id}" data-v="${f}" aria-pressed="${s.feeling === f}">${f}</button>`).join('')}</div>
     <button class="btn mt16" data-a="go" data-to="today">儲存並回到首頁</button>`;
@@ -1241,6 +1252,7 @@ function vMe() {
     <div class="group-label">訓練</div><div class="form-group">
       <div class="fr"><span class="grow">重量單位</span><div class="seg" style="width:120px">${['kg', 'lb'].map((u) => `<button data-a="setUnit" data-v="${u}" aria-pressed="${st.unit === u}">${u}</button>`).join('')}</div></div>
       <div class="fr"><span class="grow">預設組間休息</span><div class="stepper"><button data-a="stepRest" data-d="-15" aria-label="減少">−</button><span class="v">${st.defaultRest} 秒</span><button data-a="stepRest" data-d="15" aria-label="增加">＋</button></div></div>
+      <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
     <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
@@ -1523,6 +1535,16 @@ const A = {
         ${r ? `<button type="button" class="btn secondary danger mt8" data-a="deleteRun" data-id="${esc(r.id)}">刪除這筆跑步</button>` : ''}</form>`
     });
   },
+  runGoalSheet() {
+    const g = S.settings.runGoal;
+    openSheet({
+      title: '每週跑步目標', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+      body: `<p class="foot" style="margin-top:0">一週想跑幾次？每筆跑步紀錄算一次，週一重新計算。</p>
+        <div class="grid2">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button class="chip" data-a="setRunGoal" data-n="${n}" aria-pressed="${g === n}">${n} 次</button>`).join('')}
+        <button class="chip" data-a="setRunGoal" data-n="0" aria-pressed="${!g}">不設目標</button></div>`
+    });
+  },
+  setRunGoal(d) { S.settings.runGoal = +d.n; save(); closeSheet(); render(); toast(+d.n ? `目標：每週跑 ${d.n} 次` : '已取消跑步目標'); },
   runType(d) {
     $('#run-form').dataset.type = d.v;
     document.querySelectorAll('[data-a="runType"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
