@@ -110,6 +110,9 @@ const allExercises = () => [...BUILTINS, ...S.custom];
 const exById = (id) => BUILTIN_MAP.get(id) || S.custom.find((e) => e.id === id) || null;
 const sortIndex = (e) => (e.custom ? 100000 + (e.created || 0) / 1e13 : e.order);
 const isFav = (id) => S.favs.includes(id);
+/** 挑動作時收藏的排最前面，其餘順序不變 */
+const favFirst = (list) => [...list.filter((e) => isFav(e.id)), ...list.filter((e) => !isFav(e.id))];
+const pickName = (e) => `${esc(e.name)}${isFav(e.id) ? ` <span class="fav" role="img" aria-label="已收藏">${ICON.starFill}</span>` : ''}`;
 const tagLine = (e) => `${e.equipment}・${e.part}${e.secondary ? '、' + e.secondary : ''}`;
 const partsLine = (e) => (e.secondary ? `${e.part}・${e.secondary}` : e.part);
 function exIcon(e) {
@@ -1127,10 +1130,10 @@ function pickerHTML() {
   const q = p.q.trim().toLowerCase();
   const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b))
     .filter((e) => (!p.part || e.part === p.part) && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
-  return list.map((e) => {
+  return favFirst(list).map((e) => {
     const on = p.sel.includes(e.id);
     return `<button class="item" data-a="pickerTap" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span>
-      <div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${esc(tagLine(e))}</div></div>
+      <div class="grow"><div class="name">${pickName(e)}</div><div class="meta">${esc(tagLine(e))}</div></div>
       ${p.mode === 'add' ? `<span class="check" style="${on ? 'background:var(--accent);color:var(--on-accent);border-color:transparent' : ''}">${on ? ICON.check : ''}</span>` : ''}</button>`;
   }).join('') || '<div class="empty">找不到符合的動作</div>';
 }
@@ -1530,8 +1533,8 @@ const A = {
     openSheet({
       title: '換一個動作', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
       body: `${cur ? `<div class="group-label" style="margin-top:0">目前</div><div class="card">${esc(cur.name)}</div>` : ''}
-        <div class="group-label">同部位替代動作</div><div class="card p0 list">${opts.map((e) =>
-          `<button class="item" data-a="doSwap" data-item="${it.id}" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span><div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${esc(tagLine(e))}</div></div></button>`).join('')}</div>`
+        <div class="group-label">同部位替代動作</div><div class="card p0 list">${favFirst(opts).map((e) =>
+          `<button class="item" data-a="doSwap" data-item="${it.id}" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span><div class="grow"><div class="name">${pickName(e)}</div><div class="meta">${esc(tagLine(e))}</div></div></button>`).join('')}</div>`
     });
   },
   doSwap(d) { getToday().swaps[d.item] = d.id; save(); closeSheet(); render(); },
