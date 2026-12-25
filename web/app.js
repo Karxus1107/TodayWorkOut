@@ -1,6 +1,6 @@
 // 今天練什麼（網頁版 PWA）
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
-import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS } from './data.js';
+import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS, EXTRA_MENUS } from './data.js';
 import { poseSvg } from './poses.js';
 
 const APP_VERSION = '1.3.0（網頁版）';
@@ -154,7 +154,7 @@ function mineRoutine() {
 const activateOnly = (r) => S.routines.forEach((x) => { x.active = x === r; });
 
 // ---------- 菜單庫（單日菜單：預設＋自建） ----------
-const MENU_TYPES = ['推', '拉', '腿', '上半身', '全身'];
+const MENU_TYPES = ['推', '拉', '腿', '上半身', '全身', '肩'];
 function menuType(name, parts = '') {
   for (const s of [String(name || ''), String(parts || '')]) {
     if (s.includes('推')) return '推';
@@ -163,13 +163,13 @@ function menuType(name, parts = '') {
     if (s.includes('腿') || s.includes('下半身')) return '腿';
     if (s.includes('全身')) return '全身';
   }
-  return '';
+  return String(name || '').includes('肩') ? '肩' : '';
 }
-/** 預設單日菜單：取自各天數的內建課表，同名只留一份 */
+/** 預設單日菜單：取自各天數的內建課表，同名只留一份，再加上不屬於任何課表的單日菜單 */
 const PRESET_MENUS = (() => {
   const seen = new Map();
   for (const n of [4, 5, 6, 3, 2]) for (const d of BUILTIN_PROGRAMS[n].days) if (!seen.has(d.name)) seen.set(d.name, d); // 以一週 4 練為基底排前面
-  return [...seen.values()].map((d, i) => ({
+  return [...seen.values(), ...EXTRA_MENUS].map((d, i) => ({
     id: `preset-${i + 1}`, preset: true, name: d.name, parts: d.parts, weekdays: [], type: menuType(d.name),
     items: d.items.map((it, j) => ({ id: `preset-${i + 1}-${j}`, ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
   })).sort((a, b) => MENU_TYPES.indexOf(a.type) - MENU_TYPES.indexOf(b.type));
@@ -189,13 +189,75 @@ function menusFiltered(f) {
   const ok = (m) => f === '全部' || menuType(m.name, m.parts) === f;
   return { mine: f === '預設' ? [] : libraryMenus().filter((m) => f === '自建' || ok(m)), preset: f === '自建' ? [] : PRESET_MENUS.filter((m) => f === '預設' || ok(m)) };
 }
-/** 把一份單日菜單複製成我的課表的最後一天 */
-function addMenuToMine(m) {
-  const r = mineRoutine();
-  const day = copyDay(m, { weekdays: [] });
-  r.days.push(day);
+// ---------- 加一天：建議、排位置、名稱同步 ----------
+const MUSCLES = { chest: '胸', back: '背', shoulders: '肩', triceps: '三頭', biceps: '二頭', quads: '股四頭', hams: '腿後側・臀', calves: '小腿', core: '腹部' };
+/** 比 slotOf 細一點：肩膀分成肩推、側平舉、後三角 */
+function muscleOf(e) {
+  const slot = slotOf(e);
+  if (slot !== 'shoulders') return MUSCLES[slot];
+  if (e.name.includes('肩推') || e.key === 'pike_push_up') return '肩推';
+  if (e.name.includes('側平舉')) return '側平舉';
+  return (e.secondary || '').includes('後三角') ? '後三角' : '肩';
+}
+/** 一天裡每個部位幾組 */
+function setsBy(day, keyOf) {
+  const out = {};
+  for (const it of day.items) { const e = exById(it.ex); if (e) { const k = keyOf(e); out[k] = (out[k] || 0) + it.sets; } }
+  return out;
+}
+/** 兩天練到同部位的程度（重疊組數），用來避免相鄰兩天練一樣的 */
+function overlap(a, b) {
+  const x = setsBy(a, slotOf), y = setsBy(b, slotOf);
+  return Object.keys(x).reduce((n, k) => n + Math.min(x[k], y[k] || 0), 0);
+}
+const usesWeekdays = (days) => days.some((d) => d.weekdays.length);
+/** 照順序輪替時，插在哪裡跟前後兩天重疊最少（最後一天的下一天是第一天） */
+function bestPos(days, day) {
+  const n = days.length; let best = n, cost = Infinity;
+  for (let i = 1; i <= n; i++) {
+    const c = overlap(days[i - 1], day) + overlap(day, days[i % n]);
+    if (c < cost) { cost = c; best = i; }
+  }
+  return best;
+}
+/** 有排星期時，挑一個跟前後一天重疊最少的空日子；7 天都排滿就回傳 null */
+function bestWeekday(days, day) {
+  const on = (w) => days.filter((d) => d.weekdays.includes(((w + 6) % 7) + 1));
+  let best = null, cost = Infinity;
+  for (let w = 1; w <= 7; w++) {
+    if (on(w).length) continue;
+    const c = [...on(w - 1), ...on(w + 1)].reduce((n, d) => n + overlap(d, day), 0);
+    if (c < cost) { cost = c; best = w; }
+  }
+  return best;
+}
+/** 建議加哪一天：大部分組數都用在「一週練不到 2 天」的部位的菜單，每種類型只列一個 */
+function suggestMenus(days) {
+  const freq = {};
+  for (const d of days) for (const k of Object.keys(setsBy(d, muscleOf))) freq[k] = (freq[k] || 0) + 1;
+  const have = new Set(days.map((d) => shortDayName(d.name))); const types = new Set();
+  return PRESET_MENUS.filter((m) => !have.has(shortDayName(m.name))).map((m) => {
+    const by = setsBy(m, muscleOf);
+    const gaps = Object.keys(by).filter((k) => (freq[k] || 0) < 2).sort((a, b) => by[b] - by[a]);
+    return { m, gaps, score: gaps.reduce((n, k) => n + by[k], 0) / daySets(m) };
+  }).filter((x) => x.score >= 0.5).sort((a, b) => b.score - a.score)
+    .filter((x) => !types.has(x.m.type) && types.add(x.m.type)).slice(0, 3);
+}
+/** 天數或順序變了：更新「一週 n 練」和說明；使用者自己取的名稱不動 */
+function syncRoutine(r) {
+  if (r.source !== 'mine') return;
+  r.name = r.name.replace(/一週 \d+ 練/, `一週 ${r.days.length} 練`);
+  if (r.days.length && r.subtitle.includes('輪替')) r.subtitle = `${r.days.map((d) => shortDayName(d.name)).join('、')}輪替，練完自動換下一天`;
+}
+/** 改動每天的清單，但下一次要練的那天不變；那天被刪掉就輪到它後面那天 */
+function setDays(r, days) {
+  const nd = nextDay(r); const i = days.findIndex((d) => d.id === nd?.id);
+  r.next = i >= 0 ? i : days.length ? r.next % days.length : 0;
+  r.days = days; syncRoutine(r);
+}
+function insertDay(r, day, pos) {
+  setDays(r, [...r.days.slice(0, pos), day, ...r.days.slice(pos)]);
   if (!S.routines.some((x) => x.active && x.days.length)) activateOnly(r);
-  return { r, day };
 }
 /** 把課表目前每天的菜單備份到菜單庫 */
 function backupToLibrary(r, state = S) {
@@ -509,8 +571,7 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   chev: '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 1l6 6-6 6"/></svg>',
   back: '<svg width="11" height="19" viewBox="0 0 11 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5l-8 8 8 8"/></svg>',
-  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>',
-  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 10l6 6 6-6"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   barbell: ico('<path d="M3 12h18M6 7v10M18 7v10M3 9.5v5M21 9.5v5"/>'),
   dumbbell: ico('<path d="M8 12h8M5.5 8v8M18.5 8v8M3 10v4M21 10v4"/>'),
@@ -872,15 +933,15 @@ function vPlans() {
   if (ui.plansSeg !== 'mine') return h + recommendSection();
   if (!mine) return h + `<button class="btn" data-a="createMine">建立我的課表</button>`;
   h += routineSection(mine);
-  h += `<button class="btn secondary" data-a="addDay" data-id="${mine.id}">＋ 新增空白的一天</button><div class="mt8"></div>
-    <button class="btn secondary" data-a="menuPicker">${ICON.book} 從菜單庫加入一天</button>
-    <p class="foot mt8">想換一週練幾天或整組課表，到「App 推薦」挑一個組合。<button class="link" data-a="plansSeg" data-v="auto">前往 App 推薦</button></p>`;
+  h += `<button class="btn secondary" data-a="menuPicker">＋ 加一天</button>
+    <p class="foot mt8">加一天不會動到原本的每一天。想換掉整組課表，到「App 推薦」挑一個組合。<button class="link" data-a="plansSeg" data-v="auto">前往 App 推薦</button></p>`;
   return h;
 }
 function routineSection(r) {
   const nd = nextDay(r);
   let h = `<div class="card stack"><div class="row between"><h2 class="h-s">${esc(r.name)}</h2>${r.active ? '<span class="badge">使用中</span>' : ''}</div>
     <div class="foot">${esc(r.subtitle)}</div>
+    ${r.source === 'mine' && r.days.length > 1 && !usesWeekdays(r.days) ? '<button class="link" style="align-self:flex-start" data-a="orderSheet">調整順序</button>' : ''}
     ${r.active ? '' : `<button class="btn" data-a="activate" data-id="${r.id}">改用這份課表</button>`}</div>`;
   r.days.forEach((d, i) => {
     const isNext = r.active && nd?.id === d.id && !d.weekdays.length;
@@ -889,7 +950,7 @@ function routineSection(r) {
       <div class="row mt8"><div class="grow"><div class="h-s">${esc(d.name)}</div><div class="foot">${esc(d.parts || '—')} · ${dayCountLine(d)} · 約 ${dayMinutes(d)} 分鐘</div>
       ${d.items.length ? `<div class="small sub mt8">${esc(dayPreview(d))}</div>` : ''}</div><span class="chev">${ICON.chev}</span></div></button>`;
   });
-  if (!r.days.length) h += `<div class="empty">還沒有任何一天。新增空白的一天，或從菜單庫加入。</div>`;
+  if (!r.days.length) h += `<div class="empty">還沒有任何一天。按「加一天」開始安排。</div>`;
   return h;
 }
 
@@ -902,7 +963,7 @@ function recommendSection() {
     <div class="foot">先選天數，再從下面挑一個組合，套用後「我的課表」就會換成這組。</div></div>`;
   h += `<div class="section-title"><h2>一週 ${n} 練的組合</h2></div>`;
   for (const c of combosFor(n)) {
-    const inUse = mine?.program === n && (mine.rec || 'builtin') === c.key;
+    const inUse = mine?.program === n && mine.days.length === n && (mine.rec || 'builtin') === c.key;
     h += `<div class="card stack ${inUse ? 'hl' : ''}">
       <div class="row between"><h2 class="h-s">${esc(c.title)}</h2>${inUse ? '<span class="badge">使用中</span>' : ''}</div>
       <div class="foot">${esc(c.subtitle)}</div>
@@ -926,7 +987,7 @@ function menuRows(list, { pick = false } = {}) {
     const body = `<div class="name">${esc(m.name)} ${m.preset ? '' : '<span class="badge">自建</span>'}</div><div class="meta">${menuMeta(m)}</div>
       ${m.items.length ? `<div class="meta">${esc(dayPreview(m))}</div>` : ''}`;
     return pick
-      ? `<button class="item" data-a="addMenu" data-id="${esc(m.id)}" data-from="picker"><div class="grow">${body}</div><span class="accent" style="font-weight:700">加入</span></button>`
+      ? `<button class="item" data-a="addMenu" data-id="${esc(m.id)}"><div class="grow">${body}</div><span class="accent" style="font-weight:700">選擇</span></button>`
       : `<div class="item"><button class="grow" style="text-align:left" data-a="go" data-to="${esc(to)}">${body}</button>
         <button class="icon-btn" data-a="addMenu" data-id="${esc(m.id)}" aria-label="加到我的課表" style="font-size:22px;font-weight:700">＋</button></div>`;
   }).join('');
@@ -965,9 +1026,42 @@ function vMenuPreset(id) {
     <button class="btn secondary" data-a="copyPreset" data-id="${esc(m.id)}">複製成自建菜單再修改</button>`;
 }
 function openMenuPicker() {
+  const r = mineRoutine(); const sug = r.days.length ? suggestMenus(r.days) : [];
   openSheet({
-    title: '從菜單庫加入一天', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
-    body: `${menuChips('menuPickFilter')}<div id="menu-pick-list" class="mt8">${menuListHTML(ui.menuFilter || '全部', { pick: true })}</div>`
+    title: '加一天', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+    body: `${sug.length ? `<div class="group-label" style="margin-top:0">建議</div><div class="card p0 list">${sug.map(({ m, gaps }) =>
+      `<button class="item" data-a="addMenu" data-id="${esc(m.id)}"><div class="grow"><div class="name">${esc(shortDayName(m.name))}</div>
+        <div class="meta">約 ${dayMinutes(m)} 分鐘 · 補強 ${esc(gaps.slice(0, 3).join('、'))}（目前一週不到 2 天）</div></div><span class="accent" style="font-weight:700">選擇</span></button>`).join('')}</div>` : ''}
+      <button class="btn secondary" data-a="addDay" data-id="${r.id}">空白的一天，自己挑動作</button>
+      <div class="group-label">菜單庫</div>${menuChips('menuPickFilter')}<div id="menu-pick-list" class="mt8">${menuListHTML('全部', { pick: true })}</div>`
+  });
+}
+/** 課表順序清單；canMove(d) 決定哪幾列可以拖曳 */
+const orderList = (days, action, canMove, newId) => `<div class="card p0 list">${days.map((d, i) => `<div class="item drow${d.id === newId ? ' new' : ''}"><span class="num-dot">${i + 1}</span>
+  <div class="grow"><div class="name">${esc(shortDayName(d.name))} ${d.id === newId ? '<span class="badge">新</span>' : ''}</div><div class="meta">${d.weekdays.length ? `${esc(weekdayText(d))} · ` : ''}約 ${dayMinutes(d)} 分鐘</div></div>
+  ${canMove(d) ? dragHandle(action, i, shortDayName(d.name)) : ''}</div>`).join('')}</div>`;
+/** 加一天的預覽：ui.add = { day, pos }，按「加入」才真的寫進課表 */
+function openAddPreview() {
+  const { day, pos } = ui.add; const r = mineRoutine(); const byWeek = usesWeekdays(r.days);
+  let days = [...r.days.slice(0, pos), day, ...r.days.slice(pos)];
+  if (byWeek) days = days.map((d) => [Math.min(...d.weekdays, 8), d]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const nd = nextDay(r);
+  openSheet({
+    title: `加入${esc(shortDayName(day.name))}`, left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+    body: `<div class="group-label" style="margin-top:0">加入後一週 ${days.length} 練</div>
+      ${orderList(days, 'addMove', (d) => !byWeek && d === day, day.id)}
+      ${byWeek ? `<div class="group-label">排在星期幾</div><div class="form-group"><div class="wd-row">${WD.map((w, i) =>
+        `<button data-a="addWd" data-w="${i + 1}" aria-label="星期${w}" aria-pressed="${day.weekdays.includes(i + 1)}" ${r.days.some((d) => d.weekdays.includes(i + 1)) ? 'disabled style="opacity:.3"' : ''}>${w}</button>`).join('')}</div></div>
+        <div class="group-foot">${day.weekdays.length ? '已選跟前後一天重複最少的日子，可以自己改。' : '選一個空的日子才會排到這天。'}</div>`
+      : `<div class="group-foot">已排在跟前後兩天重複最少的位置，按住右側 ≡ 上下拖曳可以調整。${r.active && nd ? `下一次仍然是${esc(shortDayName(nd.name))}。` : ''}</div>`}
+      <button class="btn mt16" data-a="addConfirm" ${byWeek && !day.weekdays.length ? 'disabled' : ''}>加入我的課表</button>`
+  });
+}
+function openOrderSheet() {
+  const r = mineRoutine(); const nd = nextDay(r);
+  openSheet({
+    title: '調整順序', right: `<button class="navbtn" data-a="closeSheet">完成</button>`,
+    body: '<div class="group-foot" style="margin-top:0">按住右側 ≡ 上下拖曳。</div>' + orderList(r.days, 'moveDay', () => true) + (nd ? `<div class="group-foot">下一次仍然是${esc(shortDayName(nd.name))}。</div>` : '')
   });
 }
 
@@ -988,10 +1082,9 @@ function vDayEditor(rid, did) {
   h += `<div class="group-label">動作（${d.items.length} 個・${daySets(d)} 組・約 ${dayMinutes(d)} 分鐘）</div><div class="card p0 list">`;
   d.items.forEach((it, i) => {
     const ex = exById(it.ex);
-    h += `<div class="item" style="padding-right:4px"><button class="grow" style="text-align:left" data-a="go" data-to="item/${rid}/${did}/${it.id}">
+    h += `<div class="item drow" style="padding-right:4px"><button class="grow" style="text-align:left" data-a="go" data-to="item/${rid}/${did}/${it.id}">
       <div class="name">${esc(ex?.name || '（動作已刪除）')}</div><div class="meta">${planText(it)} · 休息 ${it.rest} 秒</div></button>
-      <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="-1" aria-label="往上移" ${i === 0 ? 'disabled style="opacity:.3"' : ''}>${ICON.up}</button>
-      <button class="icon-btn" data-a="moveItem" data-rid="${rid}" data-did="${did}" data-i="${i}" data-d="1" aria-label="往下移" ${i === d.items.length - 1 ? 'disabled style="opacity:.3"' : ''}>${ICON.down}</button></div>`;
+      ${d.items.length > 1 ? dragHandle('moveItem', i, ex?.name || '動作', `data-rid="${rid}" data-did="${did}"`) : ''}</div>`;
   });
   h += `<button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-rid="${rid}" data-did="${did}">＋ 從動作庫加入動作</button></div>`;
   if (lib) {
@@ -1316,12 +1409,20 @@ function finishOnboarding(edit) {
 // 底部彈出、確認、提示
 // ============================================================
 function openSheet({ title = '', left = '', right = '', body = '' }) {
+  const old = $('#sheet-root .sheet'); // 同一張重畫時不重播動畫，也留在原本捲到的位置
+  const top = old?.getAttribute('aria-label') === title ? old.querySelector('.sheet-body')?.scrollTop ?? null : null;
   $('#sheet-root').innerHTML = `<div class="backdrop" data-a="closeSheet"></div>
     <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet-head"><div class="side">${left}</div><div class="title">${title}</div><div class="side right">${right}</div></div>
     <div class="sheet-body">${body}</div></div>`;
+  if (top !== null) { $('#sheet-root .sheet').style.animation = 'none'; $('#sheet-root .sheet-body').scrollTop = top; }
   document.body.style.overflow = 'hidden';
 }
 function closeSheet() { $('#sheet-root').innerHTML = ''; document.body.style.overflow = ''; ui.picker = null; ui.confirm = null; }
+
+/** 拖曳把手：放在 .drow 裡，放開後呼叫 A[action]({ ...dataset, from, to })；鍵盤用上下鍵 */
+const dragHandle = (action, i, name, extra = '') =>
+  `<button class="icon-btn drag" data-drag="${action}" data-i="${i}" ${extra} aria-label="調整${esc(name)}的順序，按住上下拖曳或用上下鍵">${ICON.grip}</button>`;
+const moved = (list, from, to) => { const out = [...list]; out.splice(to, 0, ...out.splice(from, 1)); return out; };
 
 /** 底部動作選單；buttons: [{label, danger, run}] */
 function actionSheet(message, buttons) {
@@ -1334,9 +1435,12 @@ function actionSheet(message, buttons) {
 }
 
 let toastTimer;
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+/** undo 有給就多一顆「復原」，並停留久一點 */
+function toast(msg, undo) {
+  const el = $('#toast'); el.textContent = msg; ui.toastFn = undo || null;
+  if (undo) el.insertAdjacentHTML('beforeend', '<button data-a="toastAction">復原</button>');
+  el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2400);
 }
 
 const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -1594,7 +1698,7 @@ const A = {
   addDay(d) {
     const r = S.routines.find((x) => x.id === d.id);
     const day = { id: uid(), name: '新菜單', parts: '', weekdays: [], items: [] };
-    r.days.push(day); save(); go(`day/${r.id}/${day.id}`);
+    setDays(r, [...r.days, day]); save(); closeSheet(); go(`day/${r.id}/${day.id}`);
   },
   toggleWd(d) {
     const { d: day } = findDay(d.rid, d.did); const w = +d.w;
@@ -1602,17 +1706,15 @@ const A = {
     save(); render();
   },
   moveItem(d) {
-    const { d: day } = findDay(d.rid, d.did); const i = +d.i, j = i + (+d.d);
-    if (j < 0 || j >= day.items.length) return;
-    [day.items[i], day.items[j]] = [day.items[j], day.items[i]]; save(); render();
+    const { d: day } = findDay(d.rid, d.did);
+    day.items = moved(day.items, d.from, d.to); save(); render();
   },
   setNext(d) { const { r, d: day } = findDay(d.rid, d.did); r.next = r.days.indexOf(day); save(); render(); toast('已設為下一次'); },
   deleteDay(d) {
     const { r, d: day } = findDay(d.rid, d.did);
     actionSheet(`刪除「${day.name}」？`, [{
       label: '刪除', danger: true, run: () => {
-        r.days = r.days.filter((x) => x.id !== day.id);
-        if (r.next >= r.days.length) r.next = 0;
+        setDays(r, r.days.filter((x) => x.id !== day.id));
         save(); go(r.source === 'library' ? 'menus' : 'plans');
       }
     }]);
@@ -1639,10 +1741,29 @@ const A = {
   },
   addMenu(d) {
     const m = menuById(d.id); if (!m) return;
-    const { r } = addMenuToMine(m); save();
-    if (d.from === 'picker') { closeSheet(); render(); }
-    toast(`已加到我的課表：${shortDayName(m.name)}（第 ${r.days.length} 天）`);
+    const r = mineRoutine(); const day = copyDay(m, { weekdays: [] });
+    if (usesWeekdays(r.days)) { const w = bestWeekday(r.days, day); if (w) day.weekdays = [w]; }
+    ui.add = { day, pos: r.days.length && !usesWeekdays(r.days) ? bestPos(r.days, day) : r.days.length };
+    openAddPreview();
   },
+  addMove(d) { ui.add.pos = d.to; openAddPreview(); },
+  addWd(d) { ui.add.day.weekdays = [+d.w]; openAddPreview(); },
+  addConfirm() {
+    const r = mineRoutine(); const { day, pos } = ui.add; const undo = { rid: r.id, did: day.id, name: r.name, subtitle: r.subtitle };
+    insertDay(r, day, pos); ui.add = null; ui.plansSeg = 'mine'; save(); closeSheet();
+    if (route().name === 'plans') render(); else go('plans');
+    toast(`已加入${shortDayName(day.name)}，現在一週 ${r.days.length} 練`, () => {
+      const { r: cur, d: added } = findDay(undo.rid, undo.did); if (!added) return;
+      setDays(cur, cur.days.filter((x) => x.id !== undo.did)); Object.assign(cur, { name: undo.name, subtitle: undo.subtitle });
+      save(); if (route().name === 'plans') render(); else go('plans'); toast('已復原');
+    });
+  },
+  orderSheet() { openOrderSheet(); },
+  moveDay(d) {
+    const r = mineRoutine();
+    setDays(r, moved(r.days, d.from, d.to)); save(); render(); openOrderSheet();
+  },
+  toastAction() { const f = ui.toastFn; ui.toastFn = null; $('#toast').classList.remove('show'); f?.(); },
   newMenu() {
     const lib = libraryOf(); const day = { id: uid(), name: '新菜單', parts: '', weekdays: [], items: [] };
     lib.days.push(day); save(); go(`day/${lib.id}/${day.id}`);
@@ -1810,6 +1931,53 @@ document.addEventListener('click', (e) => {
   if (!el || el.disabled) return;
   const fn = A[el.dataset.a];
   if (fn) { e.preventDefault(); fn(el.dataset, el, e); }
+});
+// ---------- 按住把手上下拖曳排序 ----------
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('[data-drag]');
+  if (!el || drag || e.button) return;
+  const row = el.closest('.drow'); const rows = [...row.parentElement.querySelectorAll('.drow')];
+  const box = row.closest('.sheet-body') || document.scrollingElement;
+  el.setPointerCapture(e.pointerId);
+  drag = { el, row, rows, box, id: e.pointerId, from: rows.indexOf(row), to: rows.indexOf(row), y0: e.clientY, y: e.clientY, s0: box.scrollTop,
+    at: rows.map((x) => { const b = x.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 }; }) };
+  row.classList.add('dragging');
+  requestAnimationFrame(dragFrame);
+});
+document.addEventListener('pointermove', (e) => { if (drag?.id === e.pointerId) drag.y = e.clientY; });
+document.addEventListener('pointerup', (e) => { if (drag?.id === e.pointerId) { drag.y = e.clientY; dragPlace(); dragEnd(true); } });
+for (const t of ['pointercancel', 'lostpointercapture']) document.addEventListener(t, (e) => { if (drag?.id === e.pointerId) dragEnd(false); });
+function dragPlace() {
+  const { rows, at, from, box } = drag; const me = at[from]; const h = me.bottom - me.top;
+  const dy = clamp(drag.y - drag.y0 + box.scrollTop - drag.s0, at[0].top - me.top, at[at.length - 1].bottom - me.bottom);
+  // 用前緣越過對方中線來判斷，高矮不同的列也排得到頭尾
+  let to = from;
+  at.forEach((r, i) => { if (i > from && me.bottom + dy > r.mid) to = i; });
+  if (to === from) to = at.findIndex((r, i) => i === from || me.top + dy < r.mid);
+  drag.to = to;
+  rows.forEach((x, i) => { x.style.transform = `translateY(${i === from ? dy : i > from && i <= to ? -h : i < from && i >= to ? h : 0}px)`; });
+}
+/** 每一格更新位置；拖到上下邊緣時自動捲動 */
+function dragFrame() {
+  if (!drag) return;
+  const sheet = drag.box !== document.scrollingElement; const b = drag.box.getBoundingClientRect();
+  const top = (sheet ? b.top : 0) + 60, bottom = (sheet ? b.bottom : $('#tabbar').getBoundingClientRect().top) - 60;
+  if (drag.y !== drag.y0) drag.box.scrollTop += drag.y < top ? -8 : drag.y > bottom ? 8 : 0;
+  dragPlace(); requestAnimationFrame(dragFrame);
+}
+function dragEnd(commit) {
+  const { el, row, rows, from, to } = drag; drag = null;
+  row.classList.remove('dragging'); rows.forEach((x) => { x.style.transform = ''; });
+  if (commit && to !== from) A[el.dataset.drag]({ ...el.dataset, from, to });
+}
+document.addEventListener('keydown', (e) => {
+  const el = e.target.closest?.('[data-drag]'); const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!el || !step || drag) return;
+  e.preventDefault();
+  const from = +el.dataset.i, to = from + step; const { drag: action } = el.dataset;
+  if (to < 0 || to >= el.closest('.drow').parentElement.querySelectorAll('.drow').length) return;
+  A[action]({ ...el.dataset, from, to }); document.querySelector(`[data-drag="${action}"][data-i="${to}"]`)?.focus();
 });
 document.addEventListener('input', (e) => {
   const el = e.target.closest('[data-in]');

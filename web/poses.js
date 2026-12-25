@@ -84,6 +84,7 @@ export const POSES = {
 
   // 背
   lat_pulldown: LAT_PULLDOWN,
+  neutral_pulldown: LAT_PULLDOWN,
   single_arm_pulldown: LAT_PULLDOWN,
   chest_supported_row: CHEST_ROW,
   machine_row: CHEST_ROW,
@@ -207,6 +208,7 @@ export const POSES = {
   },
   cable_crunch: { w: 'grip', cable: [118, 4], a: { on: 'knee', at: [90, 122], th: 90, sh: 180, ft: 30, t: -75, ua: 75, fa: -110 }, b: { t: 25, ua: 175, fa: -10 } },
   ab_wheel: { w: 'wheel', a: { on: 'knee', at: [70, 122], sh: 180, ft: 30, th: 75, t: -12, ua: 75, fa: 75 }, b: { th: 160, t: -5, ua: 20, fa: 20 } },
+  machine_crunch: { props: SEAT + BACKREST, w: 'wheel', load: 'ankle', a: { ...SEATED, sh: 95, ua: 35, fa: -100 }, b: { t: -52, th: -16, sh: 100, ua: 73, fa: -62 } },
   crunch: { a: { on: 'hip', at: [90, 122], th: -50, sh: 50, t: 180, ua: -10, fa: -10 }, b: { t: 210, ua: -15, fa: -15 } },
   leg_raise: { a: { on: 'hip', at: [90, 122], t: 180, ua: 5, fa: 0, th: -8, sh: -8, ft: -98 }, b: { th: -85, sh: -85, ft: -175 } },
   dead_bug: {

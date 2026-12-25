@@ -52,6 +52,8 @@ export const CATALOG = [["bench","槓鈴臥推","Bench Press","胸","三頭・�
 ["圓背拉起","槓離身體太遠"]],
 ["t_bar_row","T 槓划船","T-Bar Row","背","中背","槓鈴",["跨站在槓兩側，上身前傾","把握把拉向胸口下緣","控制下放"],
 ["膝蓋與上身一起起伏"]],
+["neutral_pulldown","對握滑輪下拉","Neutral-Grip Lat Pulldown","背","二頭","繩索",["換上對握把手，掌心相對，大腿固定","挺胸、肩膀先往下沉，手肘往口袋方向拉","把手拉到上胸附近停一下，慢慢回到手臂伸直"],
+["身體後仰借力","只用手臂硬拉"]],
 ["straight_arm_pulldown","直臂下拉","Straight-Arm Pulldown","背","背闊肌","繩索",["面向高位滑輪，手臂微彎","以肩膀為軸把槓壓到大腿","慢慢回到頭前方"],
 ["手肘彎曲變成三頭下壓"]],
 ["machine_row","坐姿划船機","Machine Row","背","中背","機械",["胸口貼靠墊，握把與胸同高","往後拉並夾緊肩胛","回到伸直"],
@@ -136,12 +138,12 @@ export const CATALOG = [["bench","槓鈴臥推","Bench Press","胸","三頭・�
 ["腰部過度後拱"]],
 ["triceps_pushdown","繩索三頭下壓","Triceps Rope Push-Down","手臂","三頭","繩索",["手肘貼緊身體兩側","往下壓到手臂伸直並把繩子分開","控制回到 90 度"],
 ["手肘往前後移動"]],
+["overhead_triceps_ext","過頭三頭伸展","Overhead Triceps Extension","手臂","三頭長頭","繩索",["背對滑輪，繩索在頭後","手肘自然打開、上臂固定，往前上方伸直","伸直時把繩子往兩側拉開，再慢慢彎回頭後"],
+["手肘夾太緊，活動範圍變小"]],
 ["single_arm_pushdown","單手繩索三頭下壓","Single-Arm Cable Push-Down","手臂","三頭外側頭","繩索",["側站在高位滑輪旁，一手扶住機器、另一手握繩","手肘貼緊身體，肩膀固定，把手往同側口袋的方向壓","底部夾緊三頭停一下，再慢慢回到起點"],
 ["身體擺動借力","肩膀跟著往前轉"]],
-["straight_bar_pushdown","直槓三頭下壓","Straight-Bar Push-Down","手臂","三頭內側頭","繩索",["高位滑輪換上直槓，正手握住","手肘夾緊身體兩側，往下壓到手臂伸直","底部夾緊三頭，慢慢回到 90 度"],
+["straight_bar_pushdown","直槓三頭下壓","Straight-Bar Push-Down","手臂","三頭","繩索",["高位滑輪換上直槓，正手握住","手肘夾緊身體兩側，往下壓到手臂伸直","底部夾緊三頭，慢慢回到 90 度"],
 ["手肘離開身體","回程太快，沒有控制"]],
-["overhead_triceps_ext","過頭三頭伸展","Overhead Triceps Extension","手臂","三頭長頭","繩索",["背對滑輪，繩索在頭後","手肘朝前固定，往前上方伸直","慢慢彎回頭後"],
-["手肘外開","手肘夾太緊，活動範圍變小"]],
 ["incline_db_curl","上斜啞鈴彎舉","Incline Dumbbell Curl","手臂","二頭","啞鈴",["椅背調 45–60 度，手臂自然垂下","彎舉到頂端","完全放下到伸展"],
 ["肩膀往前帶"]],
 ["preacher_curl","牧師椅彎舉","Preacher Curl","手臂","二頭","機械",["上臂貼緊斜墊","彎舉到頂端","慢慢放到接近伸直"],
@@ -184,6 +186,8 @@ export const CATALOG = [["bench","槓鈴臥推","Bench Press","胸","三頭・�
 ["腰部塌陷"]],
 ["crunch","捲腹","Crunch","核心","腹直肌","自體重",["仰躺屈膝","肩胛離地捲起","慢慢放下"],
 ["用手拉脖子"]],
+["machine_crunch","腹部訓練機","Abdominal Crunch Machine","核心","腹直肌","機械",["調整座椅坐穩，雙腳勾在滾筒後方，雙手握住頭兩側的握把","吐氣，用腹部把胸口往骨盆捲，同時膝蓋微微抬起","底部夾緊腹部停一下，慢慢回到坐直"],
+["用手臂硬拉握把","只彎髖部，背部沒有捲起來","回程太快，讓重量片撞擊"]],
 ["side_plank","側棒式","Side Plank","核心","腹斜肌","自體重",["側躺、手肘撐地","髖部抬起成一直線","維持（次數欄可填秒數）"],
 ["髖部下垂"]],
 ["russian_twist","俄羅斯轉體","Russian Twist","核心","腹斜肌","啞鈴",["坐姿上身後傾，雙手拿啞鈴","左右轉動上身","保持背部挺直"],
@@ -390,7 +394,7 @@ export const BUILTIN_PROGRAMS = {
       "rest": 60
      },
      {
-      "key": "cable_triceps_ext",
+      "key": "overhead_triceps_ext",
       "sets": 3,
       "min": 10,
       "max": 15,
@@ -569,14 +573,14 @@ export const BUILTIN_PROGRAMS = {
      },
      {
       "key": "triceps_pushdown",
-      "sets": 3,
+      "sets": 2,
       "min": 10,
       "max": 15,
       "rest": 60
      },
      {
       "key": "overhead_triceps_ext",
-      "sets": 2,
+      "sets": 3,
       "min": 10,
       "max": 15,
       "rest": 60
@@ -747,7 +751,7 @@ export const BUILTIN_PROGRAMS = {
       "rest": 60
      },
      {
-      "key": "cable_triceps_ext",
+      "key": "overhead_triceps_ext",
       "sets": 3,
       "min": 10,
       "max": 15,
@@ -809,14 +813,14 @@ export const BUILTIN_PROGRAMS = {
      },
      {
       "key": "triceps_pushdown",
-      "sets": 3,
+      "sets": 2,
       "min": 10,
       "max": 15,
       "rest": 60
      },
      {
       "key": "overhead_triceps_ext",
-      "sets": 2,
+      "sets": 3,
       "min": 10,
       "max": 15,
       "rest": 60
@@ -987,7 +991,7 @@ export const BUILTIN_PROGRAMS = {
       "rest": 60
      },
      {
-      "key": "cable_triceps_ext",
+      "key": "overhead_triceps_ext",
       "sets": 3,
       "min": 10,
       "max": 15,
@@ -1097,14 +1101,14 @@ export const BUILTIN_PROGRAMS = {
      },
      {
       "key": "triceps_pushdown",
-      "sets": 3,
+      "sets": 2,
       "min": 10,
       "max": 15,
       "rest": 60
      },
      {
       "key": "overhead_triceps_ext",
-      "sets": 2,
+      "sets": 3,
       "min": 10,
       "max": 15,
       "rest": 60
@@ -1376,5 +1380,16 @@ export const BUILTIN_PROGRAMS = {
  }
 };
 
+// 不屬於內建課表、只放在菜單庫的單日菜單
+export const EXTRA_MENUS = [
+  { "name": "肩＋核心 Shoulders + Core", "parts": "肩・腹", "items": [
+    { "key": "db_shoulder_press", "sets": 3, "min": 6, "max": 8, "rest": 120 },
+    { "key": "cable_lateral_raise", "sets": 3, "min": 12, "max": 15, "rest": 60 },
+    { "key": "face_pull", "sets": 3, "min": 12, "max": 20, "rest": 60 },
+    { "key": "machine_crunch", "sets": 3, "min": 10, "max": 15, "rest": 60 },
+    { "key": "leg_raise", "sets": 3, "min": 10, "max": 15, "rest": 60 },
+    { "key": "pallof_press", "sets": 3, "min": 10, "max": 12, "rest": 60 }
+  ] }
+];
 export const PROGRAM_DAYS = [2, 3, 4, 5, 6];
 export const BUILTIN_ROUTINE = BUILTIN_PROGRAMS[4];

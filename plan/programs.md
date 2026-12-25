@@ -39,7 +39,7 @@
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
 6. 繩索二頭彎舉 Cable Biceps Curl｜3 × 10–15｜休息 60 秒
-7. 繩索三頭伸展 Cable Triceps Extension｜3 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 8. 後三角繩索飛鳥 Rear Delt Cable Fly｜2 × 15–20｜休息 60 秒
 
 ### Day 2｜下半身＋腹 Lower + Abs（股四頭・腿後側・臀・小腿・腹）
@@ -71,8 +71,8 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜3 × 10–15｜休息 60 秒
-7. 過頭三頭伸展 Overhead Triceps Extension｜2 × 10–15｜休息 60 秒
+6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
 1. 滑輪下拉 Lat Pulldown｜3 × 8–12｜休息 120 秒
@@ -100,7 +100,7 @@
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
 6. 繩索二頭彎舉 Cable Biceps Curl｜3 × 10–15｜休息 60 秒
-7. 繩索三頭伸展 Cable Triceps Extension｜3 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 8. 後三角繩索飛鳥 Rear Delt Cable Fly｜2 × 15–20｜休息 60 秒
 
 ## 一週 5 練
@@ -113,8 +113,8 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜3 × 10–15｜休息 60 秒
-7. 過頭三頭伸展 Overhead Triceps Extension｜2 × 10–15｜休息 60 秒
+6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
 1. 滑輪下拉 Lat Pulldown｜3 × 8–12｜休息 120 秒
@@ -142,7 +142,7 @@
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
 6. 繩索二頭彎舉 Cable Biceps Curl｜3 × 10–15｜休息 60 秒
-7. 繩索三頭伸展 Cable Triceps Extension｜3 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 8. 後三角繩索飛鳥 Rear Delt Cable Fly｜2 × 15–20｜休息 60 秒
 
 ### Day 5｜腿＋腹 Legs + Abs（股四頭・腿後側・小腿・腹）
@@ -163,8 +163,8 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜3 × 10–15｜休息 60 秒
-7. 過頭三頭伸展 Overhead Triceps Extension｜2 × 10–15｜休息 60 秒
+6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
 1. 滑輪下拉 Lat Pulldown｜3 × 8–12｜休息 120 秒
@@ -209,10 +209,21 @@
 5. 坐姿提踵 Seated Calf Raise｜3 × 12–15｜休息 60 秒
 6. 繩索捲腹 Cable Crunch｜3 × 10–15｜休息 60 秒
 
+## 菜單庫單日菜單：肩＋核心 Shoulders + Core（肩・腹）
+
+不屬於上面任何課表，可加到一週 4 練變成 5 練。建議排法：週一推、週二拉、週三肩＋核心、週四腿、週六上半身，讓肩膀每次之間至少隔一天。
+
+1. 啞鈴肩推 Dumbbell Shoulder Press｜3 × 6–8｜休息 120 秒
+2. 繩索側平舉 Cable Lateral Raise｜3 × 12–15｜休息 60 秒
+3. 臉拉 Face Pull｜3 × 12–20｜休息 60 秒
+4. 腹部訓練機 Abdominal Crunch Machine｜3 × 10–15｜休息 60 秒
+5. 仰臥抬腿 Lying Leg Raise｜3 × 10–15｜休息 60 秒
+6. 繩索抗旋轉推 Pallof Press｜3 × 10–12｜休息 60 秒
+
 ## 菜單庫與推薦組合（2026-12-19 新增）
 
 - **App 推薦**：先選一週練幾天，再從兩個組合挑一個：「內建菜單・一週 n 練」（就是上面的表）或「依你的目標安排」（依目標、經驗、時間、器材自動挑動作）。按「套用到我的課表」後，我的課表每天的菜單會換成這組，可以選擇先把原本每天的菜單存到菜單庫。
-- **菜單庫**：預設單日菜單取自上面各天數的菜單，同名只留一份，共 11 組：推日、推日 B、拉日、拉日 B、腿日、腿＋腹、下半身＋腹、上半身、全身 Full Body、全身 A、全身 B。
+- **菜單庫**：預設單日菜單取自上面各天數的菜單，同名只留一份，再加上「肩＋核心」，共 12 組：推日、推日 B、拉日、拉日 B、腿日、腿＋腹、下半身＋腹、上半身、全身 Full Body、全身 A、全身 B、肩＋核心。
 - **自建單日菜單**：在菜單庫按「自建」，用動作庫挑動作；或在我的課表某一天按「存到菜單庫」。之後都能在菜單庫找到，再加回我的課表。
-- **我的課表**：可以「新增空白的一天」，或「從菜單庫加入一天」（複製一份，改了不會影響菜單庫）。
+- **我的課表**：按「加一天」選建議的菜單、菜單庫的菜單或空白的一天（複製一份，改了不會影響菜單庫）。App 會排在跟前後兩天重複組數最少的位置；有排星期時改挑空的日子。加入前可預覽和調整，加入後可復原，下一次要練的那天不變，「一週 n 練」會跟著更新。
 - **舊資料**：如果原本是照「App 推薦」的課表在練，升級時會把那份課表搬進我的課表，我的課表原本每天的菜單先備份到菜單庫；訓練紀錄不動。
