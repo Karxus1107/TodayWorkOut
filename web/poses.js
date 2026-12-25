@@ -196,6 +196,7 @@ export const POSES = {
     a: { on: 'wrist', at: [70, 92], ua: 90, fa: 90, th: 33, sh: 33, ft: -60 }, b: { ua: 151, fa: 45, th: -13, sh: 56 }
   },
   db_kickback: { w: 'db', a: { th: 70, sh: 100, t: -15, ua: 165, fa: 90 }, b: { fa: 170 } },
+  rope_hammer_curl: { ...CURL, w: 'grip', cable: [125, 124], a: { ua: 95, fa: 80 }, b: { fa: -70 } },
   bayesian_curl: { w: 'grip', cable: [30, 122], a: { t: -85, th2: 60, sh2: 95, ua: 115, fa: 120 }, b: { fa: -40 } },
   wrist_curl: { props: bench(65, 100, 99), w: 'db', hand: true, a: { on: 'hip', at: [90, 96], t: -45, th: 0, ua: 95, fa: 0, hn: 60 }, b: { hn: -40 } },
 
