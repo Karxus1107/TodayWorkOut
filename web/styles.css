@@ -138,6 +138,8 @@ body.no-tabs #tabbar { display: none; }
 .icon-btn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; color: var(--sub); border-radius: 10px; }
 .icon-btn svg { width: 20px; height: 20px; }
 .icon-btn.on { color: var(--accent); }
+.fav { color: var(--accent); }
+.fav svg { width: 16px; height: 16px; vertical-align: -2px; }
 /* 拖曳排序：只有把手擋住捲動，其他地方照常滑動頁面 */
 .drag { touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .drow.new { background: var(--soft); }
