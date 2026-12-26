@@ -62,8 +62,9 @@ const Fmt = {
   grouped: (v) => Math.round(v).toLocaleString('zh-TW')
 };
 
-// 重量：資料一律存公斤，畫面依設定顯示 kg 或 lb
+// 重量：資料一律存公斤，畫面依設定顯示 kg 或 lb；個別動作可以有自己的單位（器材標示不同）
 const unit = () => S.settings.unit;
+const unitOf = (exId) => S.units[exId] || unit();
 const disp = (kg, u = unit()) => (u === 'kg' ? kg : Math.round(kg * LB_PER_KG * 10) / 10);
 const toKg = (v, u = unit()) => (u === 'kg' ? v : v / LB_PER_KG);
 const num = (v) => (Math.abs(v - Math.round(v)) < 0.001 ? String(Math.round(v)) : v.toFixed(1));
@@ -81,6 +82,7 @@ function defaults() {
     },
     custom: [],       // 自訂動作
     favs: [],         // 收藏的動作 id
+    units: {},        // 動作 id → 'kg' 或 'lb'；沒有就用設定的單位
     routines: [],     // 課表
     sessions: [],     // 訓練紀錄（新 → 舊）
     runs: [],         // 跑步紀錄（新 → 舊），和重訓分開存，沒重訓的日子也能記
@@ -488,18 +490,22 @@ function lastSets(ex) {
   }
   return [];
 }
-function suggestKg(ex, last, plannedSets, repMax) {
+/** 建議加重後的重量，直接以單位 u 表示；換算來的零碎重量會對齊到該單位的級距 */
+function suggestW(ex, last, plannedSets, repMax, u) {
   if (!last.length || last.length < plannedSets || !last.every((r) => r.reps >= repMax)) return null;
   const top = Math.max(...last.map((r) => r.kg));
   if (!(top > 0)) return null;
   const light = top < 20; // 小重量（例如側平舉）一次加 2.5 kg 太多
-  return top + (ex.part === '腿' ? (light ? 2.5 : 5) : (light ? 1 : 2.5));
+  const step = (ex.part === '腿' ? (light ? 2.5 : 5) : (light ? 1 : 2.5)) * (u === 'lb' ? (light && ex.part !== '腿' ? 2.5 : 2) : 1);
+  const w = u === 'lb' ? top * LB_PER_KG : top;
+  const clean = Math.abs(w * 4 - Math.round(w * 4)) < 0.05; // 本來就是用這個單位記的
+  return clean ? Math.round(w * 4) / 4 + step : (Math.floor(w / step + 0.5) + 1) * step;
 }
 /** a 是否勝過 b：先比重量，重量相同再比次數（自體重動作就是比次數） */
 const beats = (a, b) => a.kg > b.kg + 0.01 || (Math.abs(a.kg - b.kg) <= 0.01 && a.reps > b.reps);
 const bestOf = (sets) => sets.reduce((a, r) => (r.done && r.reps > 0 && (!a || beats(r, a)) ? r : a), null);
 const bestSet = (exId) => bestOf(S.sessions.flatMap((s) => s.sets.filter((r) => r.exId === exId)));
-const setText = (r) => (r.kg > 0 ? `${wText(r.kg)} × ${r.reps} 下` : `${r.reps} 下`);
+const setText = (r) => (r.kg > 0 ? `${wText(r.kg, unitOf(r.exId))} × ${r.reps} 下` : `${r.reps} 下`);
 const doneSets = (s) => s.sets.filter((r) => r.done);
 const volumeKg = (s) => doneSets(s).reduce((a, r) => a + r.kg * r.reps, 0);
 function groups(s) {
@@ -663,7 +669,7 @@ function vToday() {
     h += `<div class="card p0 list">${d.items.map((it, i) => {
       const ex = exById(t.swaps[it.id] || it.ex);
       const last = ex ? lastSets(ex) : [];
-      const lastText = last.length ? (last.some((r) => r.kg > 0) ? wText(Math.max(...last.map((r) => r.kg))) : `${Math.max(...last.map((r) => r.reps))} 下`) : '—';
+      const lastText = last.length ? (last.some((r) => r.kg > 0) ? wText(Math.max(...last.map((r) => r.kg)), unitOf(ex.id)) : `${Math.max(...last.map((r) => r.reps))} 下`) : '—';
       return `<div class="item"><span class="num-dot">${i + 1}</span>
         <button class="grow" style="text-align:left" data-a="exSheet" data-id="${ex ? esc(ex.id) : ''}">
           <div class="name">${esc(ex?.name || '（動作已刪除）')} ${t.swaps[it.id] ? '<span class="badge">已換</span>' : ''}</div>
@@ -720,26 +726,43 @@ const exComplete = (e) => e.sets.length > 0 && e.sets.every((s) => s.done);
 
 // 第一次練某個動作時的保守起始重量（kg）：只是起點，畫面上會提醒使用者依自己狀況調整
 const STARTER_KG = { 槓鈴: 20, 啞鈴: 6, 機械: 20, 繩索: 10 };
+const starterW = (ex, u) => { const kg = STARTER_KG[ex?.equipment] ?? 0; return u === 'kg' ? kg : Math.round(disp(kg, u) / 5) * 5; };
+const lastText = (r, u) => (r ? `${num(disp(r.kg, u))} × ${r.reps}` : '—');
+/** 進行中訓練的單位與實際公斤數；s.kg 是換算前的原始公斤，避免 kg ↔ lb 來回換算出現誤差 */
+const exUnit = (d, ex) => ex.unit || d.unit;
+const setKg = (s, u) => s.kg ?? toKg(+s.w || 0, u);
+/** 換單位：自己輸入的數字不變只改單位；自動帶入和已完成的組換算 */
+function switchUnit(ex, from, to) {
+  const e = exById(ex.exId) || {}; const last = lastSets({ id: ex.exId, name: ex.name });
+  const sug = ex.sug != null ? suggestW(e, last, last.length, ex.max, to) : null;
+  ex.sets.forEach((s, i) => {
+    s.last = lastText(last[i], to);
+    if (!s.done && s.typed) { delete s.kg; return; }
+    if (!s.done && ex.sug != null && +s.w === ex.sug) { s.w = sug; delete s.kg; return; }
+    if (!s.done && ex.starter) { s.w = starterW(e, to); delete s.kg; return; }
+    s.kg = setKg(s, from); s.w = disp(s.kg, to);
+  });
+  ex.sug = sug; ex.unit = to;
+}
 
 function makeDraft(day, routine) {
-  const t = getToday(); const u = unit();
+  const t = getToday();
   const exercises = [];
   for (const it of day.items) {
     const ex = exById(t.swaps[it.id] || it.ex);
     if (!ex) continue;
-    const last = lastSets(ex);
-    const sug = S.settings.autoProgress ? suggestKg(ex, last, it.sets, it.max) : null;
+    const u = unitOf(ex.id); const last = lastSets(ex);
+    const sug = S.settings.autoProgress ? suggestW(ex, last, it.sets, it.max, u) : null;
     const sets = [];
     for (let i = 0; i < Math.max(1, it.sets); i++) {
       const prev = last[i] || last[last.length - 1];
-      const starter = !prev && sug == null ? (STARTER_KG[ex.equipment] ?? 0) : 0;
-      const kg = sug ?? prev?.kg ?? starter;
+      const w = sug ?? (prev ? disp(prev.kg, u) : starterW(ex, u));
       const reps = sug != null ? it.min : (prev?.reps ?? it.min);
-      sets.push({ w: disp(kg, u), r: reps, done: false, last: last[i] ? `${num(disp(last[i].kg, u))} × ${last[i].reps}` : '—' });
+      sets.push({ w, ...(sug == null && prev ? { kg: prev.kg } : {}), r: reps, done: false, last: lastText(last[i], u) });
     }
-    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', sug: sug != null ? disp(sug, u) : null, lastCount: last.length, starter: !last.length && (STARTER_KG[ex.equipment] ?? 0) > 0 });
+    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', unit: u, sug, lastCount: last.length, starter: !last.length && (STARTER_KG[ex.equipment] ?? 0) > 0 });
   }
-  return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: u, start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
+  return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: unit(), start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
 }
 
 function vWorkout() {
@@ -765,7 +788,7 @@ function vWorkout() {
   if (ex.starter) {
     h += `<div class="suggest"><span>${ICON.sprout}</span><div>第一次練這個動作，先放了保守的起始重量，請依自己的狀況調整，從輕開始。</div></div>`;
   }
-  h += `<div class="card" style="padding:12px"><div class="sets-head"><span>組</span><span>上次</span><span>重量 ${d.unit}</span><span>次數</span><span>完成</span></div>`;
+  h += `<div class="card" style="padding:12px"><div class="sets-head"><span>組</span><span>上次</span><button class="unit-btn" data-a="swapUnit" aria-label="重量單位：${exUnit(d, ex)}，點一下換成 ${exUnit(d, ex) === 'kg' ? 'lb' : 'kg'}">重量 ${exUnit(d, ex)}${ICON.swap}</button><span>次數</span><span>完成</span></div>`;
   ex.sets.forEach((s, j) => {
     h += `<div class="set-row ${s.done ? 'done' : ''} ${ui.pop === `${idx}:${j}` ? 'pop' : ''}"><span class="n">${j + 1}</span><span class="last">${esc(s.last)}</span>
       <input inputmode="decimal" enterkeyhint="done" value="${s.w || s.w === 0 ? num(+s.w) : ''}" placeholder="0" data-in="setW" data-j="${j}" aria-label="第 ${j + 1} 組重量">
@@ -778,7 +801,7 @@ function vWorkout() {
     ${ex.note ? `<div class="foot mt8">備註：${esc(ex.note)}</div>` : ''}</div>`;
 
   if (ex.sug != null) {
-    h += `<div class="suggest"><span>${ICON.trend}</span><div>上次 ${ex.lastCount} 組都做到 ${ex.max} 下（區間上限），這次建議加重到 <b class="accent">${num(ex.sug)} ${d.unit}</b>。</div></div>`;
+    h += `<div class="suggest"><span>${ICON.trend}</span><div>上次 ${ex.lastCount} 組都做到 ${ex.max} 下（區間上限），這次建議加重到 <b class="accent">${num(ex.sug)} ${exUnit(d, ex)}</b>。</div></div>`;
   }
 
   if (idx + 1 < d.exercises.length) {
@@ -873,14 +896,14 @@ function finishWorkout() {
   const end = Date.now();
   const prs = [];
   for (const ex of d.exercises) {
-    const best = bestOf(ex.sets.map((s) => ({ done: s.done, kg: toKg(+s.w || 0, d.unit), reps: Math.max(0, Math.round(+s.r || 0)) })));
+    const best = bestOf(ex.sets.map((s) => ({ done: s.done, kg: setKg(s, exUnit(d, ex)), reps: Math.max(0, Math.round(+s.r || 0)) })));
     const prior = bestSet(ex.exId);
-    if (best && prior && beats(best, prior)) prs.push({ name: ex.name, kg: best.kg, reps: best.reps });
+    if (best && prior && beats(best, prior)) prs.push({ exId: ex.exId, name: ex.name, kg: best.kg, reps: best.reps });
   }
   const session = {
     id: uid(), title: d.title, parts: d.parts, routineName: d.routineName, dayId: d.dayId, start: d.start, end, feeling: null,
     sets: d.exercises.flatMap((ex, ei) => ex.sets.map((s, si) => ({
-      exId: ex.exId, name: ex.name, order: ei, idx: si, kg: toKg(+s.w || 0, d.unit), reps: Math.max(0, Math.round(+s.r || 0)), done: s.done, note: ex.note
+      exId: ex.exId, name: ex.name, order: ei, idx: si, kg: setKg(s, exUnit(d, ex)), reps: Math.max(0, Math.round(+s.r || 0)), done: s.done, note: ex.note
     })))
   };
   S.sessions.unshift(session);
@@ -1255,11 +1278,11 @@ function vHistory() {
     const hist = [...S.sessions].reverse().map((s) => ({ t: s.start, sets: s.sets.filter((r) => r.done && r.exId === ce.id) })).filter((x) => x.sets.length);
     // 從沒用過重量的動作（自體重）改看次數
     const byReps = hist.every((x) => x.sets.every((r) => !(r.kg > 0)));
-    const u = byReps ? '下' : unit();
+    const u = byReps ? '下' : unitOf(ce.id);
     const modes = byReps ? { top: '最高次數', vol: '總次數' } : { top: '最高重量', vol: '總訓練量' };
     const val = ui.chartMode === 'vol'
-      ? (sets) => (byReps ? sets.reduce((a, r) => a + r.reps, 0) : Math.round(disp(sets.reduce((a, r) => a + r.kg * r.reps, 0))))
-      : (sets) => (byReps ? Math.max(...sets.map((r) => r.reps)) : disp(Math.max(...sets.map((r) => r.kg))));
+      ? (sets) => (byReps ? sets.reduce((a, r) => a + r.reps, 0) : Math.round(disp(sets.reduce((a, r) => a + r.kg * r.reps, 0), u)))
+      : (sets) => (byReps ? Math.max(...sets.map((r) => r.reps)) : disp(Math.max(...sets.map((r) => r.kg)), u));
     const pts = hist.map((x) => ({ t: x.t, v: val(x.sets) }));
     const last = pts[pts.length - 1];
     const fmt = (v) => (ui.chartMode === 'vol' ? Fmt.grouped(v) : num(v));
@@ -1324,7 +1347,7 @@ function vSession(id) {
   ].map(([k, v]) => `<div class="fr"><span class="grow sub">${k}</span><span>${esc(v)}</span></div>`).join('')}</div>`;
   for (const g of groups(s)) {
     h += `<div class="group-label">${esc(g.name)}</div><div class="form-group">${g.sets.map((r) =>
-      `<div class="fr"><span class="grow sub">第 ${r.idx + 1} 組</span><span class="mono">${wText(r.kg)} × ${r.reps}</span><span style="width:22px;text-align:center" class="${r.done ? 'accent' : 'sub'}">${r.done ? '●' : '○'}</span></div>`).join('')}
+      `<div class="fr"><span class="grow sub">第 ${r.idx + 1} 組</span><span class="mono">${wText(r.kg, unitOf(r.exId))} × ${r.reps}</span><span style="width:22px;text-align:center" class="${r.done ? 'accent' : 'sub'}">${r.done ? '●' : '○'}</span></div>`).join('')}
       ${g.sets[0]?.note ? `<div class="fr foot">備註：${esc(g.sets[0].note)}</div>` : ''}</div>`;
   }
   h += `<div class="group-label">當天的跑步</div>${runCard(new Date(s.start))}`;
@@ -1346,7 +1369,7 @@ function vMe() {
     <div class="group-label">外觀</div><div class="form-group" style="padding:10px 12px"><div class="seg">${Object.entries(APPEARANCE).map(([k, t]) =>
       `<button data-a="setAppearance" data-v="${k}" aria-pressed="${st.appearance === k}">${t}</button>`).join('')}</div></div>
     <div class="group-label">訓練</div><div class="form-group">
-      <div class="fr"><span class="grow">重量單位</span><div class="seg" style="width:120px">${['kg', 'lb'].map((u) => `<button data-a="setUnit" data-v="${u}" aria-pressed="${st.unit === u}">${u}</button>`).join('')}</div></div>
+      <div class="fr"><span class="grow">重量單位<span class="foot" style="display:block">訓練中點「重量」可單獨換某個動作</span></span><div class="seg" style="width:120px">${['kg', 'lb'].map((u) => `<button data-a="setUnit" data-v="${u}" aria-pressed="${st.unit === u}">${u}</button>`).join('')}</div></div>
       <div class="fr"><span class="grow">預設組間休息</span><div class="stepper"><button data-a="stepRest" data-d="-15" aria-label="減少">−</button><span class="v">${st.defaultRest} 秒</span><button data-a="stepRest" data-d="15" aria-label="增加">＋</button></div></div>
       <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
@@ -1564,7 +1587,7 @@ const A = {
     const s = ex.sets[+d.j];
     // 非徒手動作重量為 0 時，先確認，避免誤存 0 kg 污染紀錄
     if (!d.force && !s.done && !(+s.w > 0) && exById(ex.exId)?.equipment !== '自體重') {
-      actionSheet(`第 ${+d.j + 1} 組的重量是 0 ${dr.unit}，要照這樣完成嗎？`, [
+      actionSheet(`第 ${+d.j + 1} 組的重量是 0 ${exUnit(dr, ex)}，要照這樣完成嗎？`, [
         { label: '回去輸入重量', primary: true, run: () => $(`.set-row input[data-in="setW"][data-j="${d.j}"]`)?.focus() },
         { label: '0 也要完成', run: () => A.toggleSet({ ...d, force: 1 }) }
       ]);
@@ -1583,9 +1606,16 @@ const A = {
     } else { dr.restEnd = null; }
     save(); render();
   },
+  swapUnit() {
+    const dr = S.draft; const cur = dr.exercises[clamp(dr.cur, 0, dr.exercises.length - 1)];
+    const from = exUnit(dr, cur), to = from === 'kg' ? 'lb' : 'kg';
+    S.units[cur.exId] = to;
+    for (const ex of dr.exercises) if (ex.exId === cur.exId) switchUnit(ex, from, to);
+    save(); render(); toast(`${cur.name}改用 ${to}，下次會記住`);
+  },
   addSet() {
     const ex = S.draft.exercises[S.draft.cur]; const base = ex.sets[ex.sets.length - 1];
-    ex.sets.push({ w: base?.w ?? 0, r: base?.r ?? ex.min, done: false, last: '—' }); save(); render();
+    ex.sets.push({ w: base?.w ?? 0, kg: base?.kg, typed: base?.typed, r: base?.r ?? ex.min, done: false, last: '—' }); save(); render();
   },
   removeSet() { const ex = S.draft.exercises[S.draft.cur]; if (ex.sets.length > 1) { ex.sets.pop(); save(); render(); } },
   noteSheet() {
@@ -1828,7 +1858,7 @@ const A = {
     actionSheet(`刪除「${e.name}」？菜單中用到它的地方會一起移除，過去紀錄會保留名稱。`, [{
       label: '刪除', danger: true, run: () => {
         S.custom = S.custom.filter((x) => x.id !== d.id);
-        S.favs = S.favs.filter((x) => x !== d.id);
+        S.favs = S.favs.filter((x) => x !== d.id); delete S.units[d.id];
         S.routines.forEach((r) => r.days.forEach((day) => { day.items = day.items.filter((it) => it.ex !== d.id); }));
         save(); go('library');
       }
@@ -1888,11 +1918,11 @@ const A = {
 const IN = {
   setW(v, d) {
     const sets = S.draft.exercises[S.draft.cur].sets; const j = +d.j; const s = sets[j];
-    const n = parseFloat(v.replace(',', '.')); const old = s.w; s.w = isNaN(n) ? 0 : n;
+    const n = parseFloat(v.replace(',', '.')); const old = s.w; s.w = isNaN(n) ? 0 : n; s.typed = true; delete s.kg;
     // 後面「還沒完成、且還是舊值」的組，自動沿用這一組的重量
     sets.forEach((t, k) => {
       if (k > j && !t.done && +t.w === +old) {
-        t.w = s.w;
+        t.w = s.w; t.typed = true; delete t.kg;
         const el = document.querySelector(`.set-row input[data-in="setW"][data-j="${k}"]`);
         if (el) el.value = s.w ? num(s.w) : '';
       }
