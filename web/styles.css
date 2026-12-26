@@ -203,6 +203,8 @@ textarea.input { min-height: 96px; resize: vertical; }
 .sets-head, .set-row { display: grid; grid-template-columns: 28px 1fr 84px 62px 46px; align-items: center; gap: 4px; }
 .sets-head { font-size: .8125rem; font-weight: 600; color: var(--sub); text-align: center; }
 .sets-head > :nth-child(2) { text-align: left; }
+.unit-btn { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 44px; margin: -10px 0; font: inherit; white-space: nowrap; color: var(--accent-text); }
+.unit-btn svg { width: 14px; height: 14px; }
 .set-row { margin-top: 8px; }
 .set-row .n { font-weight: 700; text-align: center; }
 .set-row .last { font-size: 14px; color: var(--sub); font-variant-numeric: tabular-nums; }
