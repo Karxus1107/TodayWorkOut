@@ -3,7 +3,9 @@
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS, EXTRA_MENUS } from './data.js';
 import { poseSvg } from './poses.js';
 
-const APP_VERSION = '1.3.0（網頁版）';
+// 在 iOS App（ios/）裡執行時才有；網頁版是 undefined
+const NATIVE = window.webkit?.messageHandlers?.native;
+const APP_VERSION = `1.3.0（${NATIVE ? 'App' : '網頁版'}）`;
 const STORE_KEY = 'todayWorkout.v1';
 
 // ============================================================
@@ -106,6 +108,14 @@ function loadState() {
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('儲存失敗：手機空間不足？'); console.error(e); }
+  syncNative();
+}
+/** 讓 iOS App 另存備份、排休息結束的通知、訓練中保持螢幕常亮、套用深淺色 */
+function syncNative() {
+  NATIVE?.postMessage({
+    type: 'sync', state: JSON.stringify(S), rest: S.draft?.restEnd || 0,
+    sound: S.settings.sound, awake: !!S.draft, theme: S.settings.appearance
+  });
 }
 
 const allExercises = () => [...BUILTINS, ...S.custom];
@@ -876,7 +886,7 @@ function beep() {
   } catch (e) { /* ignore */ }
 }
 function restDone() {
-  if (S.settings.sound) { beep(); try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* ignore */ } }
+  if (S.settings.sound) { beep(); NATIVE?.postMessage({ type: 'haptic' }); try { navigator.vibrate?.([200, 100, 200]); } catch (e) { /* ignore */ } }
   toast('休息結束，準備下一組');
 }
 
@@ -1378,11 +1388,11 @@ function vMe() {
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
       <button class="fr" data-a="exportBackup"><span class="grow">備份全部資料（下載檔案）</span></button>
       <label class="fr" style="cursor:pointer"><span class="grow">從備份還原</span><input type="file" accept="application/json,.json" data-ch="importBackup" style="display:none"></label>
-      <button class="fr" data-a="installHelp"><span class="grow">如何加到 iPhone 主畫面</span><span class="chev">${ICON.chev}</span></button></div>
+      ${NATIVE ? '' : `<button class="fr" data-a="installHelp"><span class="grow">如何加到 iPhone 主畫面</span><span class="chev">${ICON.chev}</span></button>`}</div>
     <div class="group-label">關於</div><div class="form-group">
       <div class="fr"><span class="grow">版本</span><span class="sub">${APP_VERSION}</span></div>
       <button class="fr danger" style="color:var(--danger)" data-a="resetAll"><span class="grow">清除所有資料</span></button></div>
-    <div class="group-foot">所有資料只存在這支手機的瀏覽器裡，不需要註冊帳號。換手機或清除 Safari 資料前，記得先「備份全部資料」。</div>`;
+    <div class="group-foot">所有資料只存在這支手機的${NATIVE ? ' App ' : '瀏覽器'}裡，不需要註冊帳號。換手機或${NATIVE ? '刪除 App ' : '清除 Safari 資料'}前，記得先「備份全部資料」。</div>`;
 }
 
 // ============================================================
@@ -1469,7 +1479,7 @@ function toast(msg, undo) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2400);
 }
 
-const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+const isStandalone = () => !!NATIVE || window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
 
 function applyTheme() {
   const a = S.settings.appearance;
@@ -1480,6 +1490,7 @@ function applyTheme() {
 
 // 分享或下載檔案（iPhone 上會跳出分享選單，可存到「檔案」或傳給自己）
 async function shareFile(name, text, type) {
+  if (NATIVE) { NATIVE.postMessage({ type: 'share', name, text }); return; }
   const blob = new Blob([text], { type });
   try {
     const file = new File([blob], name, { type });
@@ -2041,10 +2052,11 @@ S = loadState();
 if (!S) { S = defaults(); seed(); save(); }
 applyTheme();
 render();
+syncNative();
 if (S.draft && route().name === 'workout') keepAwake(true);
 
 // 請瀏覽器不要自動清掉資料
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e)));
 }

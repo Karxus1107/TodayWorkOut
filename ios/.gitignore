@@ -1,0 +1,5 @@
+/.build
+/.bsp
+/.swiftpm
+/xtool
+/Package.resolved
