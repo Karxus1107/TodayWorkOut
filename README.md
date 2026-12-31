@@ -7,6 +7,7 @@
 | 資料夾 | 內容 |
 | --- | --- |
 | `web/` | 網頁版 PWA，免 Mac，可部署到 Cloudflare Pages 後加到 iPhone 主畫面 |
+| `ios/` | iOS App：把 `web/` 包成 App 的原生外殼，用 xtool 建置 |
 | `plan/` | 訓練菜單：`programs.md`（內建課表一週 2–6 練）、`four-day-menu.md`（原本的四天分化基底） |
 
 ## 主要功能
@@ -24,13 +25,29 @@
 
 ## 網頁版部署
 
-不需要 Mac。把 `web/` 資料夾內容壓成 zip，上傳到 Cloudflare Pages（Direct Upload），再用 iPhone Safari 開啟並「加入主畫面」。詳見 [web/部署到Cloudflare.md](web/部署到Cloudflare.md)。
+不需要 Mac。把 `web/` 資料夾內容壓成 zip，上傳到 Cloudflare Pages（Direct Upload），再用 iPhone Safari 開啟並「加入主畫面」。詳見 [部署到Cloudflare.md](部署到Cloudflare.md)。
 
 更新網頁版時，記得調高 `web/sw.js` 內的 `VERSION`，已安裝的 App 才會拿到新版。
 
 ## iOS App
 
-原生 iOS App（SwiftUI）已從目前的程式碼移除，待有 Mac 和付費開發者帳號後再重新開發。舊版程式碼留在 git 歷史中（例如 commit `5415c86` 的 `app/TodayWorkout/`），可用 `git show 5415c86:app/TodayWorkout/README.md` 查看，或 `git checkout 5415c86 -- app` 還原。
+`ios/` 是一層很薄的原生外殼，直接載入打包在 App 裡的 `web/`，離線可用，功能和網頁版相同。外殼另外負責：鎖屏時的休息結束通知、震動、訓練中螢幕常亮、原生分享選單，以及每次儲存時另存一份資料備份。功能只需要改 `web/`，再重新安裝 App。
+
+不需要 Mac，在 WSL 用 [xtool](https://github.com/xtool-org/xtool) 建置（iOS 17 以上）。手機由 Windows 的「Apple 裝置」App 連線，WSL 再透過它連到手機：
+
+1. 第一次設定：`%USERPROFILE%\.wslconfig` 的 `[wsl2]` 加上 `networkingMode=mirrored`，Ubuntu 的 `~/.bashrc` 加上 `export USBMUXD_SOCKET_ADDRESS=127.0.0.1:27015`，再執行 `wsl --shutdown` 重開 WSL。
+2. 開著「Apple 裝置」，iPhone 用傳輸線接上電腦並解鎖。
+3. 在 Ubuntu 終端機進到 `ios/` 執行：
+
+```bash
+xtool dev
+```
+
+- 不要用 `usbipd attach`：傳大量資料會卡在 Connecting 並出現 `opTimeout`（[xtool-org/xtool#19](https://github.com/xtool-org/xtool/issues/19)），也會讓手機離開 Windows、中斷上面的連線。
+
+- 免費 Apple ID 簽的 App 7 天後會過期，再執行一次 `xtool dev` 即可，資料會保留（不要先刪除 App）。
+- App 和主畫面網頁版的資料是分開的。要搬資料：網頁版「我的 → 備份全部資料」，再到 App「我的 → 從備份還原」。
+- 舊的 SwiftUI 版在 commit `5415c86` 的 `app/TodayWorkout/`。
 
 ## 資料
 
