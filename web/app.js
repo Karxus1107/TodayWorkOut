@@ -683,9 +683,10 @@ function vToday() {
       <div class="foot">${d.items.length} 個動作 · ${daySets(d)} 組 · 約 ${dayMinutes(d)} 分鐘 · 來自「${res.routine.source === 'auto' ? 'App 推薦' : '我的課表'}」</div>
       <button class="btn mt8" data-a="startWorkout" data-day="${d.id}">▶︎ 開始訓練</button></div>`;
     h += weekStrip();
-    h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">點右側可換動作</span></div>`;
+    const live = S.draft?.dayId === d.id; // 這天正在練：改的是進行中的訓練
+    h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">${live ? '訓練中也可以更動' : '點右側可換動作'}</span></div>`;
     const t = getToday();
-    h += `<div class="card p0 list">${d.items.map((it, i) => {
+    h += live ? draftList() : `<div class="card p0 list">${d.items.map((it, i) => {
       const ex = exById(t.swaps[it.id] || it.ex);
       const last = ex ? lastSets(ex) : [];
       const lastText = last.length ? (last.some((r) => r.kg > 0) ? wText(Math.max(...last.map((r) => r.kg)), unitOf(ex.id)) : `${Math.max(...last.map((r) => r.reps))} 下`) : '—';
@@ -764,23 +765,32 @@ function switchUnit(ex, from, to) {
   ex.sug = sug; ex.unit = to;
 }
 
+/** 把一個動作排進訓練；it 提供組數、次數區間和休息秒數 */
+function draftEx(ex, it) {
+  const u = unitOf(ex.id); const last = lastSets(ex);
+  const sug = S.settings.autoProgress ? suggestW(ex, last, it.sets, it.max, u) : null;
+  const sets = [];
+  for (let i = 0; i < Math.max(1, it.sets); i++) {
+    const prev = last[i] || last[last.length - 1];
+    const w = sug ?? (prev ? disp(prev.kg, u) : starterW(ex, u));
+    const reps = sug != null ? it.min : (prev?.reps ?? it.min);
+    sets.push({ w, ...(sug == null && prev ? { kg: prev.kg } : {}), r: reps, done: false, last: lastText(last[i], u) });
+  }
+  return { exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', unit: u, sug, lastCount: last.length, starter: !last.length && (STARTER_KG[ex.equipment] ?? 0) > 0 };
+}
+/** 進行中訓練的動作清單，今日頁和訓練畫面共用 */
+function draftList() {
+  const exs = S.draft.exercises;
+  return `<div class="card p0 list">${exs.map((e, i) => `<div class="item"><span class="num-dot">${exComplete(e) ? '✓' : i + 1}</span>
+    <button class="grow" style="text-align:left" data-a="goEx" data-i="${i}"><div class="name">${esc(e.name)}</div><div class="meta">${e.sets.filter((s) => s.done).length} / ${e.sets.length} 組</div></button>
+    ${exComplete(e) ? '' : `<button class="icon-btn" data-a="swapSheet" data-i="${i}" aria-label="把${esc(e.name)}換成別的動作">${ICON.swap}</button>`}
+    ${exs.length > 1 ? `<button class="icon-btn" data-a="removeEx" data-i="${i}" aria-label="移除${esc(e.name)}">${ICON.trash}</button>` : ''}</div>`).join('')}
+    <button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-live="1">＋ 加入動作</button></div>`;
+}
+
 function makeDraft(day, routine) {
   const t = getToday();
-  const exercises = [];
-  for (const it of day.items) {
-    const ex = exById(t.swaps[it.id] || it.ex);
-    if (!ex) continue;
-    const u = unitOf(ex.id); const last = lastSets(ex);
-    const sug = S.settings.autoProgress ? suggestW(ex, last, it.sets, it.max, u) : null;
-    const sets = [];
-    for (let i = 0; i < Math.max(1, it.sets); i++) {
-      const prev = last[i] || last[last.length - 1];
-      const w = sug ?? (prev ? disp(prev.kg, u) : starterW(ex, u));
-      const reps = sug != null ? it.min : (prev?.reps ?? it.min);
-      sets.push({ w, ...(sug == null && prev ? { kg: prev.kg } : {}), r: reps, done: false, last: lastText(last[i], u) });
-    }
-    exercises.push({ exId: ex.id, name: ex.name, partsLine: partsLine(ex), min: it.min, max: it.max, rest: it.rest, sets, note: '', unit: u, sug, lastCount: last.length, starter: !last.length && (STARTER_KG[ex.equipment] ?? 0) > 0 });
-  }
+  const exercises = day.items.map((it) => { const ex = exById(t.swaps[it.id] || it.ex); return ex && draftEx(ex, it); }).filter(Boolean);
   return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: unit(), start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
 }
 
@@ -800,7 +810,7 @@ function vWorkout() {
   let h = head + `<div style="margin:8px 0 14px">
     <button class="kicker" data-a="exerciseList" style="min-height:32px">動作 ${idx + 1} / ${d.exercises.length} · ${ex.sets.length} 組 × ${repText} 下 ▾</button>
     <h1 class="h-xl">${esc(ex.name)}</h1>
-    <div class="sub">${esc(ex.partsLine)} · <button class="accent" data-a="exSheet" data-id="${esc(ex.exId)}">看動作說明</button></div></div>`;
+    <div class="sub">${esc(ex.partsLine)} · <button class="accent" data-a="exSheet" data-id="${esc(ex.exId)}">看動作說明</button>${exComplete(ex) ? '' : ` · <button class="accent" data-a="swapSheet" data-i="${idx}">換動作</button>`}</div></div>`;
 
   h += `<div id="rest-slot">${restCard()}</div>`;
 
@@ -1171,6 +1181,7 @@ function pickerHTML() {
   const p = ui.picker;
   const q = p.q.trim().toLowerCase();
   const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b))
+    .filter((e) => !(p.live && S.draft.exercises.some((x) => x.exId === e.id)))
     .filter((e) => (!p.part || e.part === p.part) && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
   return favFirst(list).map((e) => {
     const on = p.sel.includes(e.id);
@@ -1562,11 +1573,16 @@ const A = {
     openSheet({ title: '', right: `<button class="navbtn bold" data-a="closeSheet">關閉</button>`, body: exDetailBody(e) });
   },
   swapSheet(d) {
-    const res = resolveToday(); if (res.type !== 'train') return;
-    const t = getToday();
-    const it = res.day.items.find((x) => x.id === d.item); if (!it) return;
-    const cur = exById(t.swaps[it.id] || it.ex);
-    const excluded = new Set(res.day.items.map((x) => t.swaps[x.id] || x.ex));
+    let curId, used; // d.i：進行中訓練的第幾個動作；d.item：還沒開始時的菜單項目
+    if (d.i != null) {
+      used = S.draft.exercises.map((e) => e.exId); curId = used[+d.i];
+    } else {
+      const res = resolveToday(); if (res.type !== 'train') return;
+      const t = getToday();
+      const it = res.day.items.find((x) => x.id === d.item); if (!it) return;
+      curId = t.swaps[it.id] || it.ex; used = res.day.items.map((x) => t.swaps[x.id] || x.ex);
+    }
+    const cur = exById(curId); const excluded = new Set(used);
     let opts = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b));
     if (cur) {
       const same = opts.filter((e) => e.part === cur.part && !excluded.has(e.id));
@@ -1577,10 +1593,23 @@ const A = {
       title: '換一個動作', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
       body: `${cur ? `<div class="group-label" style="margin-top:0">目前</div><div class="card">${esc(cur.name)}</div>` : ''}
         <div class="group-label">同部位替代動作</div><div class="card p0 list">${favFirst(opts).map((e) =>
-          `<button class="item" data-a="doSwap" data-item="${it.id}" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span><div class="grow"><div class="name">${pickName(e)}</div><div class="meta">${esc(tagLine(e))}</div></div></button>`).join('')}</div>`
+          `<button class="item" data-a="doSwap" ${d.i != null ? `data-i="${d.i}"` : `data-item="${d.item}"`} data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span><div class="grow"><div class="name">${pickName(e)}</div><div class="meta">${esc(tagLine(e))}</div></div></button>`).join('')}</div>`
     });
   },
-  doSwap(d) { getToday().swaps[d.item] = d.id; save(); closeSheet(); render(); },
+  doSwap(d) {
+    if (d.i == null) getToday().swaps[d.item] = d.id;
+    else {
+      const dr = S.draft; const i = +d.i; const old = dr.exercises[i];
+      const done = old.sets.filter((s) => s.done);
+      const next = draftEx(exById(d.id), { ...old, sets: old.sets.length - done.length });
+      if (done.length) { // 做完的組留在原動作，剩下的組換成新動作
+        old.sets = done; dr.exercises.splice(i + 1, 0, next);
+        if (dr.cur >= i) dr.cur++;
+        toast(`${old.name}已完成的 ${done.length} 組會保留`);
+      } else dr.exercises[i] = next;
+    }
+    save(); closeSheet(); render();
+  },
   startWorkout(d) {
     unlockAudio();
     const res = resolveToday();
@@ -1593,14 +1622,23 @@ const A = {
 
   // 訓練中
   exerciseList() {
-    const d = S.draft;
     openSheet({
       title: '動作清單', left: `<button class="navbtn" data-a="closeSheet">關閉</button>`,
-      body: `<div class="card p0 list">${d.exercises.map((e, i) => `<button class="item" data-a="goEx" data-i="${i}"><span class="num-dot">${exComplete(e) ? '✓' : i + 1}</span>
-        <div class="grow"><div class="name">${esc(e.name)}</div><div class="meta">${e.sets.filter((s) => s.done).length} / ${e.sets.length} 組</div></div></button>`).join('')}</div>`
+      body: draftList()
     });
   },
-  goEx(d) { closeSheet(); document.activeElement?.blur?.(); S.draft.cur = +d.i; save(); render(); },
+  goEx(d) { closeSheet(); document.activeElement?.blur?.(); S.draft.cur = +d.i; save(); render(); go('workout'); },
+  removeEx(d) {
+    const dr = S.draft; const i = +d.i; const ex = dr.exercises[i]; const n = ex.sets.filter((s) => s.done).length;
+    actionSheet(`從這次訓練移除「${ex.name}」？${n ? `已完成的 ${n} 組也會一起刪除。` : '課表不會改變。'}`, [{
+      label: '移除', danger: true, run: () => {
+        dr.exercises.splice(i, 1);
+        if (dr.cur > i) dr.cur--;
+        dr.cur = clamp(dr.cur, 0, dr.exercises.length - 1);
+        save(); render();
+      }
+    }]);
+  },
   toggleSet(d) {
     unlockAudio();
     const dr = S.draft; const idx = clamp(dr.cur, 0, dr.exercises.length - 1); const ex = dr.exercises[idx];
@@ -1620,7 +1658,7 @@ const A = {
       dr.restTotal = sec; dr.restEnd = Date.now() + sec * 1000;
       if (exComplete(ex) && idx + 1 < dr.exercises.length) {
         save(); render();
-        setTimeout(() => { if (S.draft === dr && dr.cur === idx) { dr.cur = idx + 1; save(); render(); } }, 600);
+        setTimeout(() => { if (S.draft === dr && dr.cur === idx && dr.exercises[idx] === ex && dr.exercises[idx + 1]) { dr.cur = idx + 1; save(); render(); } }, 600);
         return;
       }
     } else { dr.restEnd = null; }
@@ -1837,7 +1875,7 @@ const A = {
       { label: '另存一份新的', run: add }
     ]);
   },
-  pickerOpen(d) { ui.picker = { mode: d.mode, rid: d.rid, did: d.did, iid: d.iid, sel: [], part: null, q: '' }; openPicker(); },
+  pickerOpen(d) { ui.picker = { mode: d.mode, rid: d.rid, did: d.did, iid: d.iid, live: !!d.live, sel: [], part: null, q: '' }; openPicker(); },
   pickerPart(d) {
     ui.picker.part = d.v === '全部' ? null : d.v;
     document.querySelectorAll('[data-a="pickerPart"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
@@ -1855,7 +1893,11 @@ const A = {
   },
   pickerDone() {
     const p = ui.picker; const { d: day } = findDay(p.rid, p.did);
-    for (const id of p.sel) day.items.push({ id: uid(), ex: id, sets: 3, min: 8, max: 12, rest: S.settings.defaultRest });
+    for (const id of p.sel) {
+      const plan = { sets: 3, min: 8, max: 12, rest: S.settings.defaultRest };
+      if (p.live) S.draft.exercises.push(draftEx(exById(id), plan));
+      else day.items.push({ id: uid(), ex: id, ...plan });
+    }
     save(); closeSheet(); render(); if (p.sel.length) toast(`已加入 ${p.sel.length} 個動作`);
   },
 
