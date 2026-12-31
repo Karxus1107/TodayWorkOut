@@ -1,7 +1,11 @@
 version: 1
 # 改掉 bundleID 會變成另一個 App，手機上原本的資料不會跟過去
 bundleID: dev.workers.gymday.todayworkout
+product: TodayWorkout
 iconPath: AppIcon.png
 infoPath: Info.plist
 resources:
   - ../web
+extensions:
+  - product: RestWidget
+    infoPath: RestWidget-Info.plist
