@@ -110,12 +110,21 @@ function save() {
   catch (e) { toast('儲存失敗：手機空間不足？'); console.error(e); }
   syncNative();
 }
-/** 讓 iOS App 另存備份、排休息結束的通知、訓練中保持螢幕常亮、套用深淺色 */
+/** 讓 iOS App 另存備份、顯示休息倒數與結束通知、訓練中保持螢幕常亮、套用深淺色 */
 function syncNative() {
   NATIVE?.postMessage({
     type: 'sync', state: JSON.stringify(S), rest: S.draft?.restEnd || 0,
+    restTotal: S.draft?.restTotal || 0, next: S.draft ? nextSetText(S.draft) : '',
     sound: S.settings.sound, awake: !!S.draft, theme: S.settings.appearance
   });
+}
+
+/** 鎖定畫面和靈動島上顯示的下一組 */
+function nextSetText(d) {
+  const ex = d.exercises[clamp(d.cur, 0, d.exercises.length - 1)];
+  if (!ex) return '';
+  const i = ex.sets.findIndex((s) => !s.done);
+  return i < 0 ? `${ex.name} 已完成` : `${ex.name} 第 ${i + 1} 組`;
 }
 
 const allExercises = () => [...BUILTINS, ...S.custom];

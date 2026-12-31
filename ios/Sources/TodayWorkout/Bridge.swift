@@ -12,6 +12,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
     /// localStorage 可能被 iOS 清掉，所以每次儲存都另存一份在這裡
     private let backup = URL.applicationSupportDirectory.appending(path: "state.json")
     private weak var webView: WKWebView?
+    private let liveRest = LiveRest()
     private var restEnd = -1.0 // -1：啟動後第一次同步一定要處理
 
     func makeWebView() -> WKWebView {
@@ -60,7 +61,10 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
             UIApplication.shared.isIdleTimerDisabled = body["awake"] as? Bool ?? false
             webView?.window?.overrideUserInterfaceStyle =
                 switch body["theme"] as? String { case "dark": .dark; case "light": .light; default: .unspecified }
-            scheduleRest(endMs: body["rest"] as? Double ?? 0, sound: body["sound"] as? Bool ?? true)
+            let rest = body["rest"] as? Double ?? 0
+            scheduleRest(endMs: rest, sound: body["sound"] as? Bool ?? true)
+            liveRest.sync(end: Date(timeIntervalSince1970: rest / 1000),
+                          total: body["restTotal"] as? Double ?? 0, next: body["next"] as? String ?? "")
         case "haptic":
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case "share":

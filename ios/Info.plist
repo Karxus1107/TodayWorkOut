@@ -6,6 +6,8 @@
 	<string>zh-Hant</string>
 	<key>CFBundleDisplayName</key>
 	<string>今天練什麼</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
