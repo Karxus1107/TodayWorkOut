@@ -25,6 +25,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
 
     func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true // 示範影片在頁面裡播，不跳全螢幕
         config.setURLSchemeHandler(self, forURLScheme: Self.scheme) // ES module 不能從 file:// 載入
         config.userContentController.add(self, name: "native")
         if let script = restoreScript() {
