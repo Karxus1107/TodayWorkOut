@@ -1636,7 +1636,7 @@ function vMe() {
       <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
     ${NATIVE ? `<div class="group-label">Apple 健康</div><div class="form-group">${sw('health', '和「健康」App 同步')}</div>
-    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步。</div>` : ''}
+    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步（跑步機上用走的也算）。</div>` : ''}
     ${NATIVE ? `<div class="group-label">自動備份</div><div class="form-group"><button class="fr" data-a="${ui.auto?.folder ? 'autoBackupMenu' : 'chooseBackup'}">
       <span class="grow">${ui.auto?.folder ? `存到「${esc(ui.auto.folder)}」` : '選擇備份資料夾'}</span>
       <span class="sub">${ui.auto?.failed ? '備份失敗' : ui.auto?.last ? `上次 ${Fmt.monthDay(new Date(ui.auto.last))}` : ui.auto?.folder ? '等待第一筆紀錄' : '未開啟'}</span><span class="chev">${ICON.chev}</span></button></div>
