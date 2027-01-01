@@ -1,7 +1,7 @@
 import Foundation
 import HealthKit
 
-/// Apple 健康：寫入重訓與跑步、讀取體重和其他 App 或器材記錄的跑步。只有使用者在「我的」打開後，網頁才會送訊息過來。
+/// Apple 健康：寫入重訓與跑步、讀取體重和其他 App 或器材記錄的跑步（含跑步機步行）。只有使用者在「我的」打開後，網頁才會送訊息過來。
 @MainActor
 final class Health {
     private let store = HKHealthStore()
@@ -92,17 +92,21 @@ final class Health {
         if !samples.isEmpty { try await store.delete(samples) }
     }
 
-    /// 近一年由其他來源（跑步機感應、Apple Watch…）記錄的跑步。每次全送，由網頁用 id 排除帶入過的。
+    /// 近一年由其他來源（跑步機感應、Apple Watch…）記錄的跑步。跑步機速度慢時會記成「室內步行」，也要算；戶外散步不算。每次全送，由網頁用 id 排除帶入過的。
     private func otherRuns(since start: Date) async throws -> [[String: Any]] {
         let others = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            HKQuery.predicateForWorkouts(with: .running),
+            NSCompoundPredicate(orPredicateWithSubpredicates: [
+                HKQuery.predicateForWorkouts(with: .running), HKQuery.predicateForWorkouts(with: .walking),
+            ]),
             HKQuery.predicateForSamples(withStart: start, end: nil),
             NSCompoundPredicate(notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: .default())),
         ])
         let runs = try await HKSampleQueryDescriptor(
             predicates: [.workout(others)], sortDescriptors: [SortDescriptor(\.endDate)]
         ).result(for: store)
-        return runs.map {
+        return runs.filter {
+            $0.workoutActivityType == .running || $0.metadata?[HKMetadataKeyIndoorWorkout] as? Bool == true
+        }.map {
             // 有些舊的 App 只寫總距離，沒有距離樣本
             let length = $0.statistics(for: distance)?.sumQuantity() ?? $0.totalDistance
             return [
