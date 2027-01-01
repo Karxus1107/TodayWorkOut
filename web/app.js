@@ -120,7 +120,7 @@ function syncNative() {
   NATIVE?.postMessage({
     type: 'sync', state: JSON.stringify(S), rest: S.draft?.restEnd || 0,
     restTotal: S.draft?.restTotal || 0, next: S.draft ? nextSetText(S.draft) : '',
-    widget: JSON.stringify(widgetDays()),
+    widget: JSON.stringify(widgetDays()), hasRecords: !!(S.sessions.length || S.runs.length || S.body.length),
     sound: S.settings.sound, awake: !!S.draft, theme: S.settings.appearance
   });
 }
@@ -402,6 +402,7 @@ function resolveToday(now = new Date()) {
 /** 超過 14 天沒備份、而且之後有新的紀錄時，回傳幾天沒備份；不用提醒就回傳 0 */
 const BACKUP_DAYS = 14;
 function backupDue(now = Date.now()) {
+  if (NATIVE && !ui.auto || ui.auto?.folder && !ui.auto.failed) return 0; // 還沒收到狀態，或自動備份正常
   const recs = [...S.sessions, ...S.runs, ...S.body];
   if (now < S.backupSnooze || !recs.some((x) => (x.end || x.start) > S.lastBackup)) return 0;
   const since = S.lastBackup || recs.reduce((a, x) => Math.min(a, x.start), now); // 沒備份過就從第一筆紀錄算起
@@ -659,6 +660,15 @@ function mergeRuns(list) {
   S.runs.sort((a, b) => b.start - a.start);
   return n;
 }
+// ---------- 自動備份（只有 App 有，見 ios/Sources/TodayWorkout/AutoBackup.swift） ----------
+const autoBackup = (op) => NATIVE?.postMessage({ type: 'autoBackup', op });
+/** 收到 { folder, last, failed }；沒開自動備份就沒有 folder */
+window.nativeAutoBackup = (status) => {
+  const changed = JSON.stringify(ui.auto) !== JSON.stringify(status); ui.auto = status;
+  if (changed && ['today', 'me'].includes(route().name)) render();
+  if (ui.autoAsked) toast(status.failed ? '自動備份失敗，請重新選資料夾' : status.last ? `已備份到「${status.folder}」` : '有紀錄之後就會自動備份');
+  ui.autoAsked = false;
+};
 window.nativeHealth = ({ error, anchor, canWrite, weights, runs }) => {
   const asked = ui.healthAsked; ui.healthAsked = false;
   const how = '請到「設定 → 隱私權與安全性 → 健康」允許';
@@ -768,9 +778,12 @@ function vToday() {
   if (S.draft) {
     h += `<div class="banner"><div class="grow"><b>訓練進行中：${esc(S.draft.title)}</b>已完成 ${draftDone(S.draft)} / ${draftTotal(S.draft)} 組</div>
       <button class="btn inline" data-a="go" data-to="workout">繼續</button></div>`;
+  } else if (ui.auto?.failed) {
+    h += `<div class="banner" style="align-items:center"><div class="grow"><b>自動備份失敗</b>沒辦法存到「${esc(ui.auto.folder || '備份資料夾')}」，請重新選一次資料夾。</div>
+      <button class="btn inline" data-a="chooseBackup">選資料夾</button></div>`;
   } else if (backupDue()) {
     h += `<div class="banner" style="align-items:center"><div class="grow"><b>${S.lastBackup ? `已經 ${backupDue()} 天沒有備份` : '還沒有備份過紀錄'}</b>${NATIVE ? '刪除 App' : '清除瀏覽器資料'}或遺失手機，紀錄就會不見。</div>
-      <button class="btn inline" data-a="exportBackup">備份</button>
+      <button class="btn inline" data-a="${NATIVE ? 'chooseBackup' : 'exportBackup'}">${NATIVE ? '自動備份' : '備份'}</button>
       <button class="icon-btn" data-a="snoozeBackup" aria-label="3 天後再提醒">✕</button></div>`;
   }
 
@@ -1546,6 +1559,10 @@ function vMe() {
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
     ${NATIVE ? `<div class="group-label">Apple 健康</div><div class="form-group">${sw('health', '和「健康」App 同步')}</div>
     <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步。</div>` : ''}
+    ${NATIVE ? `<div class="group-label">自動備份</div><div class="form-group"><button class="fr" data-a="${ui.auto?.folder ? 'autoBackupMenu' : 'chooseBackup'}">
+      <span class="grow">${ui.auto?.folder ? `存到「${esc(ui.auto.folder)}」` : '選擇備份資料夾'}</span>
+      <span class="sub">${ui.auto?.failed ? '備份失敗' : ui.auto?.last ? `上次 ${Fmt.monthDay(new Date(ui.auto.last))}` : ui.auto?.folder ? '等待第一筆紀錄' : '未開啟'}</span><span class="chev">${ICON.chev}</span></button></div>
+    <div class="group-foot">選一次資料夾，之後離開 App 時會自動存一份，一天一份，保留最近 14 份。建議選 iCloud 雲碟，遺失手機也找得回來。</div>` : ''}
     <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
@@ -1555,7 +1572,7 @@ function vMe() {
     <div class="group-label">關於</div><div class="form-group">
       <div class="fr"><span class="grow">版本</span><span class="sub">${APP_VERSION}</span></div>
       <button class="fr danger" style="color:var(--danger)" data-a="resetAll"><span class="grow">清除所有資料</span></button></div>
-    <div class="group-foot">所有資料只存在這支手機的${NATIVE ? ' App ' : '瀏覽器'}裡，不需要註冊帳號。換手機或${NATIVE ? '刪除 App ' : '清除 Safari 資料'}前，記得先「備份全部資料」。</div>`;
+    <div class="group-foot">所有資料只存在這支手機的${NATIVE ? ' App ' : '瀏覽器'}裡，不需要註冊帳號。換手機或${NATIVE ? '刪除 App ' : '清除 Safari 資料'}前，記得先「備份全部資料」${NATIVE ? '或打開自動備份' : ''}。</div>`;
 }
 
 // ============================================================
@@ -2156,6 +2173,14 @@ const A = {
       S.lastBackup = d.getTime(); S.backupSnooze = 0; save(); render(); toast('已備份全部資料');
     });
   },
+  chooseBackup() { ui.autoAsked = true; autoBackup('choose'); },
+  autoBackupMenu() {
+    actionSheet(`自動備份到「${ui.auto.folder}」`, [
+      { label: '立即備份', primary: true, run: () => { ui.autoAsked = true; autoBackup('now'); } },
+      { label: '換一個資料夾', run: () => A.chooseBackup() },
+      { label: '關閉自動備份', danger: true, run: () => { ui.autoAsked = false; autoBackup('off'); } }
+    ]);
+  },
   snoozeBackup() { S.backupSnooze = Date.now() + 3 * 86400000; save(); render(); toast('3 天後再提醒'); },
   installHelp() {
     openSheet({
@@ -2299,7 +2324,7 @@ document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row inp
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    healthSync();
+    healthSync(); ui.autoAsked = false; autoBackup('status');
     if (S.draft && route().name === 'workout') keepAwake(true);
     if (S.today && S.today.dayKey !== dayKey() && route().name === 'today') render(); // 過了午夜
   }
@@ -2314,7 +2339,7 @@ if (!S) { S = defaults(); seed(); save(); }
 applyTheme();
 render();
 syncNative();
-healthSync();
+healthSync(); autoBackup('status');
 if (S.draft && route().name === 'workout') keepAwake(true);
 
 // 請瀏覽器不要自動清掉資料

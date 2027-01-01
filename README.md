@@ -33,7 +33,7 @@
 
 ## iOS App
 
-`ios/` 是一層很薄的原生外殼，直接載入打包在 App 裡的 `web/`，離線可用，功能和網頁版相同。外殼另外負責：鎖定畫面和靈動島上的休息倒數（即時動態，畫面在 `Sources/RestWidget/`）、主畫面小工具（`TodayWidget.swift`，內容由 `app.js` 的 `widgetDays()` 提供）、Apple 健康同步（`Sources/TodayWorkout/Health.swift`）、休息結束通知、震動、訓練中螢幕常亮、原生分享選單，以及每次儲存時另存一份資料備份。功能只需要改 `web/`，再重新安裝 App。
+`ios/` 是一層很薄的原生外殼，直接載入打包在 App 裡的 `web/`，離線可用，功能和網頁版相同。外殼另外負責：鎖定畫面和靈動島上的休息倒數（即時動態，畫面在 `Sources/RestWidget/`）、主畫面小工具（`TodayWidget.swift`，內容由 `app.js` 的 `widgetDays()` 提供）、Apple 健康同步（`Sources/TodayWorkout/Health.swift`）、自動備份到自選資料夾（`AutoBackup.swift`）、休息結束通知、震動、訓練中螢幕常亮、原生分享選單，以及每次儲存時另存一份資料備份。功能只需要改 `web/`，再重新安裝 App。
 
 不需要 Mac，在 WSL 用 [xtool](https://github.com/xtool-org/xtool) 建置（iOS 17 以上）。手機由 Windows 的「Apple 裝置」App 連線，WSL 再透過它連到手機：
 
