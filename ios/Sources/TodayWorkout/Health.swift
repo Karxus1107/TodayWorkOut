@@ -7,6 +7,7 @@ final class Health {
     private let store = HKHealthStore()
     private let distance = HKQuantityType(.distanceWalkingRunning)
     private let weight = HKQuantityType(.bodyMass)
+    private let energy = HKQuantityType(.activeEnergyBurned)
     private let reply: (String) -> Void // 傳 JSON 給 app.js 的 window.nativeHealth
     private var last: Task<Void, Never>?
 
@@ -45,7 +46,7 @@ final class Health {
             do {
                 guard HKHealthStore.isHealthDataAvailable() else { throw HKError(.errorHealthDataUnavailable) }
                 // 已經問過就不會再跳出詢問
-                try await store.requestAuthorization(toShare: [.workoutType(), distance], read: [weight, .workoutType(), distance])
+                try await store.requestAuthorization(toShare: [.workoutType(), distance], read: [weight, .workoutType(), distance, energy])
                 try await work()
             } catch {
                 print("Apple 健康：\(error)")
@@ -107,12 +108,14 @@ final class Health {
         return runs.filter {
             $0.workoutActivityType == .running || $0.metadata?[HKMetadataKeyIndoorWorkout] as? Bool == true
         }.map {
-            // 有些舊的 App 只寫總距離，沒有距離樣本
+            // 有些舊的 App 只寫總距離和總大卡，沒有樣本
             let length = $0.statistics(for: distance)?.sumQuantity() ?? $0.totalDistance
+            let burned = $0.statistics(for: energy)?.sumQuantity() ?? $0.totalEnergyBurned
             return [
                 "id": $0.uuid.uuidString, "sec": $0.duration.rounded(),
                 "end": ($0.endDate.timeIntervalSince1970 * 1000).rounded(),
                 "km": length?.doubleValue(for: .meterUnit(with: .kilo)) ?? 0,
+                "kcal": burned?.doubleValue(for: .kilocalorie()) ?? 0,
                 "indoor": $0.metadata?[HKMetadataKeyIndoorWorkout] as? Bool ?? true,
             ]
         }
