@@ -28,6 +28,7 @@ const ACCESS = {
 };
 const APPEARANCE = { dark: '深色', light: '淺色', system: '跟隨系統' };
 const RUN_TYPES = { treadmill: '跑步機', outdoor: '戶外跑步' };
+const MAX_KCAL = 10000; // 一次跑步最多幾大卡，擋掉打錯的數字
 const FEELINGS = ['太輕鬆', '剛剛好', '太吃力'];
 const WD = ['一', '二', '三', '四', '五', '六', '日'];
 const LB_PER_KG = 2.20462;
@@ -587,7 +588,35 @@ function paceText(sec, km) {
   const p = Math.round(sec / km);
   return `配速 ${Math.floor(p / 60)}:${String(p % 60).padStart(2, '0')} /公里・時速 ${(km / (sec / 3600)).toFixed(1)} 公里`;
 }
-const runMeta = (r) => [Fmt.clock(r.sec), r.km > 0 && kmText(r.km), r.incline > 0 && `坡度 ${r.incline}%`].filter(Boolean).join(' · ');
+const runMeta = (r) => [Fmt.clock(r.sec), r.km > 0 && kmText(r.km), r.incline > 0 && `坡度 ${r.incline}%`, kcalText([r])].filter(Boolean).join(' · ');
+// ---------- 卡路里：都是動態大卡（不含躺著也會消耗的部分），和「健康」的算法一致 ----------
+/** 那天（含）以前最近一次的體重；更早的紀錄就用第一次量的 */
+const weightAt = (t) => { const w = S.body.filter((r) => r.kg > 0); return (w.find((r) => startOfDay(r.start) <= t) || w[w.length - 1])?.kg || 0; };
+/** 跑步有器材給的數字就用它，否則依體重估算；資料不夠就是 0 */
+function kcalOf(x) {
+  if (x.kcal > 0) return x.kcal;
+  const kg = weightAt(x.start);
+  if (x.sets) { // 重訓 3.5 MET，扣掉休息的 1 MET；一組最多算 5 分鐘，忘記按結束才不會暴增
+    return Math.round((3.5 - 1) * kg * Math.min((x.end - x.start) / 3600000, doneSets(x).length * 5 / 60));
+  }
+  if (!(x.km > 0)) return 0;
+  const min = x.sec / 60; const v = x.km * 1000 / min; const g = (x.incline || 0) / 100; // ACSM 公式，時速 7 公里以下當成走路
+  return Math.round((v < 7000 / 60 ? v * (0.1 + 1.8 * g) : v * (0.2 + 0.9 * g)) * kg / 200 * min);
+}
+/** 好幾筆的合計；只要有一筆是估算的就寫「約」，沒有數字就是空字串 */
+function kcalText(list) {
+  const sum = list.reduce((a, x) => a + kcalOf(x), 0);
+  return sum ? `${list.some((x) => !(x.kcal > 0) && kcalOf(x)) ? '約 ' : ''}${Fmt.grouped(sum)} 大卡` : '';
+}
+/** 標題加上合計、重訓、跑步三格；都沒有數字就不顯示，缺體重時提醒一下 */
+function kcalStats(title, sessions, runs) {
+  const all = [...sessions, ...runs]; const sum = (l) => l.reduce((a, x) => a + kcalOf(x), 0);
+  if (!all.length) return '';
+  const h = sum(all) ? `<div class="stats">${[['合計', all], ['重訓', sessions], ['跑步', runs]].map(([k, l]) => `<div class="stat"><div class="k">${k}</div><div class="v">${Fmt.grouped(sum(l))}</div></div>`).join('')}</div>` : '';
+  const foot = !weightAt(Date.now()) ? `<button class="card row" style="width:100%;text-align:left" data-a="bodySheet"><span class="grow">記錄體重，就能估算消耗的大卡</span><span class="chev">${ICON.chev}</span></button>`
+    : kcalText(all).startsWith('約') ? '<div class="foot" style="margin:-6px 0 14px">重訓和器材沒給數字的跑步是估算值。</div>' : '';
+  return h || foot ? `<div class="section-title"><h2>${title}（大卡）</h2></div>${h}${foot}` : '';
+}
 const runRow = (r, showDate) => `<button class="item" data-a="runSheet" data-id="${esc(r.id)}"><span class="ex-icon">${ICON.run}</span>
   <div class="grow"><div class="name">${showDate ? `${Fmt.short(new Date(r.start))} ` : ''}${RUN_TYPES[r.type] || '跑步'}</div><div class="meta">${runMeta(r)}</div>
   ${r.km > 0 ? `<div class="meta">${paceText(r.sec, r.km)}</div>` : ''}${r.hk ? '<div class="meta">來自 Apple 健康</div>' : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`;
@@ -611,7 +640,7 @@ function runCard(date) {
 function readRunForm() {
   const f = $('#run-form').elements;
   const n = (k) => { const v = f[k].value.trim().replace(',', '.'); return v ? Number(v) : 0; };
-  return { sec: Math.round(n('min') * 60 + n('sec')), km: n('km'), incline: n('incline'), date: f.date.value, note: f.note.value.trim() };
+  return { sec: Math.round(n('min') * 60 + n('sec')), km: n('km'), incline: n('incline'), kcal: Math.round(n('kcal')), date: f.date.value, note: f.note.value.trim() };
 }
 const dateInputValue = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -658,16 +687,18 @@ function mergeWeights(list) {
 /** 把「健康」裡其他來源的跑步（例如跑步機感應）加進跑步紀錄，回傳新增幾筆 */
 function mergeRuns(list) {
   let n = 0;
-  for (const { id, end, sec, km, indoor } of list) {
-    if (!(sec > 0 && sec < 86400) || S.healthSkip.includes(id) || S.runs.some((r) => r.hk === id)) continue;
+  for (const { id, end, sec, km, kcal, indoor } of list) {
+    const cal = kcal > 0 && kcal <= MAX_KCAL ? Math.round(kcal) : 0;
+    const had = S.runs.find((r) => r.hk === id); if (had && cal) had.kcal ||= cal; // 以前帶入時還沒有大卡
+    if (!(sec > 0 && sec < 86400) || S.healthSkip.includes(id) || had) continue;
     // 同一次跑步可能有兩個 App 都寫進「健康」，時間重疊就只留一筆
     if (S.runs.some((r) => r.hk && r.start > end - sec * 1000 && r.start - r.sec * 1000 < end)) { S.healthSkip.push(id); continue; }
     const dist = km > 0 && km <= 300 ? Math.round(km * 100) / 100 : 0;
     // 已經手動記過：同一天、時間和距離差不到一成，就當成同一次，保留手動那筆
     const near = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.1;
     const own = S.runs.find((r) => !r.hk && sameDay(r.start, end) && near(r.sec, sec) && (!r.km || !dist || near(r.km, dist)));
-    if (own) { own.hk = id; own.km ||= dist; continue; }
-    S.runs.push({ id: uid(), type: indoor ? 'treadmill' : 'outdoor', start: end, sec, km: dist, incline: 0, note: '', hk: id }); n++;
+    if (own) { own.hk = id; own.km ||= dist; own.kcal ||= cal; continue; }
+    S.runs.push({ id: uid(), type: indoor ? 'treadmill' : 'outdoor', start: end, sec, km: dist, incline: 0, kcal: cal, note: '', hk: id }); n++;
   }
   S.runs.sort((a, b) => b.start - a.start);
   return n;
@@ -685,9 +716,10 @@ window.nativeHealth = ({ error, anchor, canWrite, weights, runs }) => {
   const asked = ui.healthAsked; ui.healthAsked = false;
   const how = '請到「設定 → 隱私權與安全性 → 健康」允許';
   if (error) { toast(error === 'denied' ? `沒有寫入 Apple 健康，${how}` : 'Apple 健康同步失敗'); return; }
+  const before = JSON.stringify(S.runs);
   const days = mergeWeights(weights); const ran = mergeRuns(runs); S.healthAnchor = anchor; save();
   const got = [ran && `${ran} 筆跑步`, days && `${days} 天的體重`].filter(Boolean).join('、');
-  if (got && ['today', 'history', 'runs', 'body'].includes(route().name)) render(); // 其他畫面不重畫，避免打斷輸入
+  if ((got || before !== JSON.stringify(S.runs)) && ['today', 'history', 'runs', 'body'].includes(route().name)) render(); // 其他畫面不重畫，避免打斷輸入
   if (asked && !canWrite) toast(`還不能寫入訓練，${how}`);
   else if (asked || got) toast(got ? `已從 Apple 健康帶入 ${got}` : '已連接 Apple 健康');
 };
@@ -829,7 +861,7 @@ function vToday() {
   } else if (res.type === 'done') {
     const s = res.session;
     h += `<div class="card p20 stack"><div class="kicker ok">✓ 今天已完成</div><h2 class="h-l">${esc(s.title)}</h2>
-      <div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · 總量 ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div>
+      <div class="foot">${[Fmt.minutes(s.end - s.start), `${doneSets(s).length} 組`, `總量 ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}`, kcalText([s])].filter(Boolean).join(' · ')}</div>
       ${res.next ? `<div class="sub">下一次：${esc(res.next.name)}</div>` : ''}
       <button class="btn secondary mt8" data-a="forceTrain">再加練一次</button></div>` + weekStrip();
   } else {
@@ -838,6 +870,7 @@ function vToday() {
       <button class="btn" data-a="autoPlan">幫我自動安排</button></div>`;
   }
   h += `<div class="section-title"><h2>有氧・跑步</h2></div>${runGoalCard()}${runCard(new Date())}`;
+  h += kcalStats('今天消耗', S.sessions.filter((s) => sameDay(s.start, new Date())), runsOn(new Date()));
   // 安裝提示：練過一次之後才出現，放在最底，不擋住「開始訓練」
   if (!isStandalone() && !S.settings.hideInstallTip && S.sessions.length) {
     h += `<div class="banner"><div class="grow"><b>加到主畫面，用起來像 App</b>在 Safari 點下方的 ${ICON.share}「分享」→「加入主畫面」。</div>
@@ -1101,10 +1134,11 @@ function vSummary(id) {
   const prs = S.lastSummary?.id === id ? S.lastSummary.prs : [];
   let h = `<div style="padding-top:28px"><div class="trophy">${ICON.trophy}</div><h1 class="h-xl">訓練完成！</h1>
     <div class="sub">${esc(s.title)} · ${Fmt.monthDay(new Date(s.start))}</div></div>
-    <div class="stats mt16">
+    <div class="stats mt16${kcalText([s]) ? ' two' : ''}">
       <div class="stat"><div class="k">訓練時間</div><div class="v">${Fmt.minutes(s.end - s.start)}</div></div>
       <div class="stat"><div class="k">總訓練量</div><div class="v">${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div>
-      <div class="stat"><div class="k">完成組數</div><div class="v">${doneSets(s).length} / ${s.sets.length}</div></div></div>`;
+      <div class="stat"><div class="k">完成組數</div><div class="v">${doneSets(s).length} / ${s.sets.length}</div></div>${kcalText([s]) ? `
+      <div class="stat"><div class="k">消耗</div><div class="v">${kcalText([s])}</div></div>` : ''}</div>`;
   if (prs.length) {
     h += `<div class="card hl stack"><div class="kicker">${ICON.trophy} 新的個人最佳紀錄</div>${prs.map((p) => `<div class="h-s">${esc(p.name)} ${setText(p)}</div>`).join('')}</div>`;
   }
@@ -1407,8 +1441,28 @@ const VIDEOS = {
     [8.8, 'bad', '✗ 蹲下去變成深蹲'], [10.8, 'good', '✓ 髖往後推，膝蓋只微彎'],
     [12.4, 'bad', '✗ 槓離身體太遠'], [14.4, 'good', '✓ 槓沿著大腿下滑'],
     [16, '', 'muscles']
+  ],
+  lat_pulldown: [
+    [5.2, 'bad', '✗ 身體後仰太多'], [7.2, 'good', '✓ 挺胸，微微後傾就好'],
+    [8.8, 'bad', '✗ 聳肩硬拉'], [10.8, 'good', '✓ 肩膀先往下沉，再拉手肘'],
+    [12.4, 'bad', '✗ 拉到肚子，肩膀往前滾'], [14.4, 'good', '✓ 拉到鎖骨附近就停'],
+    [16, '', 'muscles']
+  ],
+  seated_cable_row: [
+    [5.2, 'bad', '✗ 圓背往前趴'], [7.2, 'good', '✓ 背打直，手臂往前伸'],
+    [8.8, 'bad', '✗ 身體往後甩'], [10.8, 'good', '✓ 身體坐直，只有手臂在動'],
+    [12.4, 'bad', '✗ 手肘往外張'], [14.4, 'good', '✓ 手肘貼近身體，把手拉到肚臍'],
+    [16, '', 'muscles']
+  ],
+  leg_press: [
+    [5.2, 'bad', '✗ 放太低，屁股離開椅墊'], [7.2, 'good', '✓ 臀部和下背貼緊椅背'],
+    [8.8, 'bad', '✗ 膝蓋往內夾'], [10.8, 'good', '✓ 膝蓋對準腳尖'],
+    [12.4, 'bad', '✗ 推到底，膝蓋鎖死'], [14.4, 'good', '✓ 頂端膝蓋留一點彎'],
+    [16, '', 'muscles']
   ]
 };
+VIDEOS.cable_row = VIDEOS.seated_cable_row; // 同一個動作，共用影片
+const videoFile = (id) => (id === 'cable_row' ? 'seated_cable_row' : id);
 
 /** <video-demo data-id="動作">：放進畫面就循環播放；影片載入失敗時改放 2D 動畫 */
 customElements.define('video-demo', class extends HTMLElement {
@@ -1427,7 +1481,7 @@ customElements.define('video-demo', class extends HTMLElement {
     const fail = (err) => { if (this.isConnected) { console.warn('示範影片無法播放', err); this.outerHTML = poseHero(e); } };
     v.onerror = () => fail(v.error);
     try { // App 的自訂協定不支援分段讀取，所以整支讀進來再播
-      const res = await fetch(`video/${e.id}.mp4`); if (!res.ok) throw res.status;
+      const res = await fetch(`video/${videoFile(e.id)}.mp4`); if (!res.ok) throw res.status;
       const blob = await res.blob(); if (!this.isConnected) return;
       v.src = this.url = URL.createObjectURL(blob);
     } catch (err) { fail(err); return; }
@@ -1498,12 +1552,14 @@ function vHistory() {
     const list = S.sessions.filter((s) => sameDay(s.start, ui.histSel));
     h += `<div class="section-title"><h2>${Fmt.monthDay(ui.histSel)}</h2></div>`;
     h += list.length ? list.map((s) => `<button class="card row" style="width:100%;text-align:left" data-a="go" data-to="session/${s.id}">
-      <div class="grow"><div class="h-s">${esc(s.title)}</div><div class="foot">${Fmt.minutes(s.end - s.start)} · ${doneSets(s).length} 組 · ${Fmt.grouped(disp(volumeKg(s)))} ${unit()}</div></div><span class="chev">${ICON.chev}</span></button>`).join('')
+      <div class="grow"><div class="h-s">${esc(s.title)}</div><div class="foot">${[Fmt.minutes(s.end - s.start), `${doneSets(s).length} 組`, `${Fmt.grouped(disp(volumeKg(s)))} ${unit()}`, kcalText([s])].filter(Boolean).join(' · ')}</div></div><span class="chev">${ICON.chev}</span></button>`).join('')
       : `<div class="foot" style="margin-bottom:14px">這天沒有重訓。</div>`;
     const dayRuns = runsOn(ui.histSel);
     if (startOfDay(ui.histSel) <= now) h += runCard(ui.histSel);
     else if (dayRuns.length) h += `<div class="card p0 list">${dayRuns.map((x) => runRow(x)).join('')}</div>`;
   }
+  // 卡路里
+  h += kcalStats(`${m.getMonth() + 1} 月消耗`, S.sessions.filter((s) => inMonth(new Date(s.start), m)), monthRuns);
   // 跑步
   if (S.runs.length) {
     h += `<div class="section-title"><h2>跑步</h2><button class="link" data-a="go" data-to="runs">全部</button></div>
@@ -1605,7 +1661,7 @@ function vSession(id) {
   h += `<div class="form-group">${[
     ['日期', Fmt.dayHeader(new Date(s.start))], ['訓練時間', Fmt.minutes(s.end - s.start)],
     ['總訓練量', `${Fmt.grouped(disp(volumeKg(s)))} ${unit()}`], ['完成組數', `${doneSets(s).length} / ${s.sets.length}`],
-    ...(s.feeling ? [['感覺', s.feeling]] : [])
+    ...(kcalText([s]) ? [['消耗', kcalText([s])]] : []), ...(s.feeling ? [['感覺', s.feeling]] : [])
   ].map(([k, v]) => `<div class="fr"><span class="grow sub">${k}</span><span>${esc(v)}</span></div>`).join('')}</div>`;
   for (const g of groups(s)) {
     h += `<div class="group-label">${esc(g.name)}</div><div class="form-group">${g.sets.map((r) =>
@@ -1636,7 +1692,7 @@ function vMe() {
       <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
     ${NATIVE ? `<div class="group-label">Apple 健康</div><div class="form-group">${sw('health', '和「健康」App 同步')}</div>
-    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步（跑步機上用走的也算）。</div>` : ''}
+    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步（跑步機上用走的也算）。跑步的大卡也會一起帶入；App 自己估算的大卡不會寫進「健康」。</div>` : ''}
     ${NATIVE ? `<div class="group-label">自動備份</div><div class="form-group"><button class="fr" data-a="${ui.auto?.folder ? 'autoBackupMenu' : 'chooseBackup'}">
       <span class="grow">${ui.auto?.folder ? `存到「${esc(ui.auto.folder)}」` : '選擇備份資料夾'}</span>
       <span class="sub">${ui.auto?.failed ? '備份失敗' : ui.auto?.last ? `上次 ${Fmt.monthDay(new Date(ui.auto.last))}` : ui.auto?.folder ? '等待第一筆紀錄' : '未開啟'}</span><span class="chev">${ICON.chev}</span></button></div>
@@ -1764,21 +1820,22 @@ async function shareFile(name, text, type, onDone) {
 function csvText() {
   const escCsv = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const p = (n) => String(n).padStart(2, '0');
-  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註,時間(分),距離(km),坡度(%)' + Object.entries(BODY).map(([k, b]) => `,${b[0]}(${b[1] || k})`).join('')];
+  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註,時間(分),距離(km),坡度(%)' + Object.entries(BODY).map(([k, b]) => `,${b[0]}(${b[1] || k})`).join('') + ',大卡'];
   const noBody = Object.keys(BODY).map(() => '');
+  const kcalCsv = (x) => String(kcalOf(x) || ''); // 重訓是整次的，只寫在第一組，加總才不會重複
   for (const s of [...S.sessions, ...S.runs, ...S.body].sort((a, b) => a.start - b.start)) {
     const d = new Date(s.start);
     const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
     if (!s.sets && !s.type) { // 身體數據
-      lines.push([ds, '身體數據', '', '', '', '', '是', s.note || '', '', '', '', ...Object.keys(BODY).map((k) => (s[k] > 0 ? String(+s[k].toFixed(2)) : ''))].map(escCsv).join(','));
+      lines.push([ds, '身體數據', '', '', '', '', '是', s.note || '', '', '', '', ...Object.keys(BODY).map((k) => (s[k] > 0 ? String(+s[k].toFixed(2)) : '')), ''].map(escCsv).join(','));
       continue;
     }
     if (!s.sets) { // 跑步
-      lines.push([ds, '有氧', RUN_TYPES[s.type] || '跑步', '', '', '', '是', s.note || '', String(+(s.sec / 60).toFixed(2)), s.km ? String(s.km) : '', s.incline ? String(s.incline) : '', ...noBody].map(escCsv).join(','));
+      lines.push([ds, '有氧', RUN_TYPES[s.type] || '跑步', '', '', '', '是', s.note || '', String(+(s.sec / 60).toFixed(2)), s.km ? String(s.km) : '', s.incline ? String(s.incline) : '', ...noBody, kcalCsv(s)].map(escCsv).join(','));
       continue;
     }
-    for (const r of [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx)) {
-      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || '', '', '', '', ...noBody].map(escCsv).join(','));
+    for (const [i, r] of [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx).entries()) {
+      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || '', '', '', '', ...noBody, i ? '' : kcalCsv(s)].map(escCsv).join(','));
     }
   }
   return '\uFEFF' + lines.join('\n');
@@ -1980,6 +2037,7 @@ const A = {
         <div class="seg" style="margin-bottom:14px">${Object.entries(RUN_TYPES).map(([k, t]) => `<button type="button" data-a="runType" data-v="${k}" aria-pressed="${k === type}">${t}</button>`).join('')}</div>
         <div class="row">${field('min', '時間（分）', r && Math.floor(r.sec / 60), 'numeric')}${field('sec', '秒（選填）', r && r.sec % 60, 'numeric')}</div>
         <div class="row">${field('km', '距離（公里，選填）', r?.km)}<div class="grow ${type === 'treadmill' ? '' : 'hidden'}" id="run-incline">${field('incline', '坡度（%，選填）', r?.incline)}</div></div>
+        ${field('kcal', '大卡（選填，留空會用體重、距離和坡度估算）', r?.kcal, 'numeric')}
         <div class="foot" id="run-pace" style="margin-bottom:12px">${r ? paceText(r.sec, r.km) : ''}</div>
         <label class="field"><span>日期</span><input class="input" type="date" name="date" max="${dateInputValue(new Date())}" value="${dateInputValue(date)}"></label>
         <label class="field"><span>備註（選填）</span><input class="input" name="note" autocomplete="off" placeholder="例如：間歇、膝蓋有點緊" value="${esc(r?.note)}"></label>
@@ -2008,9 +2066,10 @@ const A = {
     if (!(v.sec > 0 && v.sec < 86400)) { toast('請填跑步時間'); $('#run-form').elements.min.focus(); return; }
     if (!(v.km >= 0 && v.km <= 300)) { toast('距離請填 0–300 公里的數字'); $('#run-form').elements.km.focus(); return; }
     if (!(v.incline >= 0 && v.incline <= 40)) { toast('坡度請填 0–40 的數字'); $('#run-form').elements.incline.focus(); return; }
+    if (!(v.kcal >= 0 && v.kcal <= MAX_KCAL)) { toast(`大卡請填 0–${MAX_KCAL} 的數字`); $('#run-form').elements.kcal.focus(); return; }
     const old = S.runs.find((x) => x.id === id); const start = startFrom(v.date, old);
     if (!start) { toast('請選今天或以前的日期'); return; }
-    const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note, hk: old?.hk };
+    const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, kcal: v.kcal, note: v.note, hk: old?.hk };
     S.runs = [run, ...S.runs.filter((x) => x !== old)].sort((a, b) => b.start - a.start);
     if (!run.hk) healthRun(run); // 「健康」裡已經有原本那筆，再寫會重複
     save(); closeSheet(); render(); toast(old ? '已更新跑步紀錄' : `已記錄跑步 ${Fmt.clock(run.sec)}`);
