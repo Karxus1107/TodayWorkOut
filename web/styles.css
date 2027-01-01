@@ -323,3 +323,18 @@ svg.i { width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: none; }
 .trophy svg.i { width: 44px; height: 44px; }
 .suggest svg.i { width: 20px; height: 20px; margin-top: 1px; color: var(--accent-text); }
 .kicker.ok { color: var(--ok-text); }
+
+/* 肌群圖（muscles.js） */
+.mm { display: block; height: 100%; width: auto; flex: none; }
+.mm-body { fill: var(--line); }
+.mm-off { fill: var(--sub); opacity: .22; }
+.mm-sub { fill: var(--accent); opacity: .45; }
+.mm-main { fill: var(--accent); }
+.mm-line { stroke: var(--card); stroke-width: 1.2; }
+.mm-thumb { height: 76px; flex: none; }
+.mm-card .mm { height: 220px; margin: 0 auto; }
+.mm-legend { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 12px 0 0; }
+.mm-legend dt { display: flex; align-items: center; gap: 6px; font-weight: 700; white-space: nowrap; }
+.mm-legend dt::before { content: ''; width: 12px; height: 12px; border-radius: 4px; background: var(--accent); }
+.mm-legend dt.sub2::before { opacity: .45; }
+.mm-legend dd { margin: 0; }
