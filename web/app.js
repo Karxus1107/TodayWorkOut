@@ -2,7 +2,7 @@
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS, EXTRA_MENUS } from './data.js';
 import { poseSvg } from './poses.js';
-import { REGIONS, menuMuscles, muscleSvg } from './muscles.js';
+import { REGIONS, menuMuscles, musclesOf, muscleSvg } from './muscles.js';
 
 // 在 iOS App（ios/）裡執行時才有；網頁版是 undefined
 const NATIVE = window.webkit?.messageHandlers?.native;
@@ -1372,9 +1372,73 @@ function vLibrary() {
     <div id="lib-list" class="mt8">${libList()}</div>`;
 }
 
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const poseHero = (e) => `<div class="detail-hero">${poseSvg(e.id, still()) || exIcon(e)}</div>`;
+
+// 有示範影片的動作（video/<id>.mp4）與字幕：[開始秒數, 'bad' | 'good' | '', 文字]；'muscles' 會換成主要／次要肌群
+const VIDEOS = {
+  db_shoulder_press: [
+    [5.2, 'bad', '✗ 椅背太直'], [7.3, 'good', '✓ 椅背略往後倒'],
+    [9, 'bad', '✗ 臀部往前滑，背部懸空'], [11.1, 'good', '✓ 臀部往後貼緊椅背'],
+    [12.8, 'bad', '✗ 手肘太往後'], [14.9, 'good', '✓ 手肘往前帶，手腕在手肘正上方'],
+    [16.6, 'bad', '✗ 一開始就聳肩'], [18.7, 'good', '✓ 肩膀放鬆往下沉'],
+    [20.4, '', 'muscles']
+  ],
+  bench: [
+    [5.2, 'bad', '✗ 屁股離開椅面'], [7.2, 'good', '✓ 臀部貼緊椅面，雙腳踩穩'],
+    [8.8, 'bad', '✗ 手肘過度外開，槓太靠近脖子'], [10.8, 'good', '✓ 手肘略收，槓下放到胸口中下緣'],
+    [12.4, 'bad', '✗ 手腕往後折'], [14.4, 'good', '✓ 手腕立直，槓在手肘正上方'],
+    [16, '', 'muscles']
+  ],
+  incline_db_press: [
+    [5.2, 'bad', '✗ 椅背太高，變成肩推'], [7.2, 'good', '✓ 椅背 30–45 度'],
+    [8.8, 'bad', '✗ 手肘過度外開'], [10.8, 'good', '✓ 手肘略收，約 60 度'],
+    [12.4, 'bad', '✗ 肩膀往前頂'], [14.4, 'good', '✓ 肩胛後收，肩膀貼住椅背'],
+    [16, '', 'muscles']
+  ],
+  lateral_raise: [
+    [5.2, 'bad', '✗ 聳肩'], [7.2, 'good', '✓ 肩膀放鬆往下沉'],
+    [8.8, 'bad', '✗ 身體擺盪甩上去'], [10.8, 'good', '✓ 身體站直，只有手臂在動'],
+    [12.4, 'bad', '✗ 抬得太高'], [14.4, 'good', '✓ 抬到肩膀高度就好'],
+    [16, '', 'muscles']
+  ],
+  rdl: [
+    [5.2, 'bad', '✗ 圓背'], [7.2, 'good', '✓ 背打直'],
+    [8.8, 'bad', '✗ 蹲下去變成深蹲'], [10.8, 'good', '✓ 髖往後推，膝蓋只微彎'],
+    [12.4, 'bad', '✗ 槓離身體太遠'], [14.4, 'good', '✓ 槓沿著大腿下滑'],
+    [16, '', 'muscles']
+  ]
+};
+
+/** <video-demo data-id="動作">：放進畫面就循環播放；影片載入失敗時改放 2D 動畫 */
+customElements.define('video-demo', class extends HTMLElement {
+  async connectedCallback() {
+    const e = exById(this.dataset.id), m = musclesOf(e);
+    const text = (s) => (s === 'muscles' ? `主要：${muscleNames(m.main)}${m.sub.length ? `　次要：${muscleNames(m.sub)}` : ''}` : s);
+    this.innerHTML = `<video muted loop playsinline aria-label="${esc(e.name)}的示範影片"></video><p class="vd-cap" aria-hidden="true"></p><button type="button" class="vd-btn"></button>`;
+    const [v, cap, btn] = this.children;
+    const sync = () => { btn.textContent = v.paused ? '▶︎' : '❚❚'; btn.setAttribute('aria-label', v.paused ? '播放示範' : '暫停示範'); };
+    v.muted = true; v.onplay = v.onpause = sync; sync();
+    btn.onclick = () => (v.paused ? v.play() : v.pause());
+    v.ontimeupdate = v.onseeked = () => {
+      const [, cls, s] = VIDEOS[e.id].findLast(([t]) => v.currentTime >= t) || [0, '', ''];
+      cap.textContent = text(s); cap.className = `vd-cap ${cls}`;
+    };
+    const fail = (err) => { if (this.isConnected) { console.warn('示範影片無法播放', err); this.outerHTML = poseHero(e); } };
+    v.onerror = () => fail(v.error);
+    try { // App 的自訂協定不支援分段讀取，所以整支讀進來再播
+      const res = await fetch(`video/${e.id}.mp4`); if (!res.ok) throw res.status;
+      const blob = await res.blob(); if (!this.isConnected) return;
+      v.src = this.url = URL.createObjectURL(blob);
+    } catch (err) { fail(err); return; }
+    if (!still()) v.play().catch(() => {}); // 省電模式可能擋自動播放，按鈕仍可播
+  }
+  disconnectedCallback() { if (this.url) URL.revokeObjectURL(this.url); }
+});
+
 function exDetailBody(e) {
   const best = bestSet(e.id);
-  return `<div class="detail-hero">${poseSvg(e.id, matchMedia('(prefers-reduced-motion: reduce)').matches) || exIcon(e)}</div>
+  return `${VIDEOS[e.id] ? `<video-demo data-id="${esc(e.id)}"></video-demo>` : poseHero(e)}
     <h1 class="h-xl">${esc(e.name)}</h1>${e.en ? `<div class="sub">${esc(e.en)}</div>` : ''}
     <div class="chips mt12"><span class="badge">${esc(e.part)}</span><span class="badge">${esc(e.equipment)}</span>
       ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}</div>
