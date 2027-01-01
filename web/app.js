@@ -88,6 +88,7 @@ function defaults() {
     routines: [],     // 課表
     sessions: [],     // 訓練紀錄（新 → 舊）
     runs: [],         // 跑步紀錄（新 → 舊），和重訓分開存，沒重訓的日子也能記
+    body: [],         // 身體數據（新 → 舊），一天一筆
     today: null,      // 只對今天有效的調整
     draft: null,      // 進行中的訓練（關掉 App 也會保留）
     lastBackup: 0,    // 上次成功匯出備份的時間
@@ -394,7 +395,7 @@ function resolveToday() {
 /** 超過 14 天沒備份、而且之後有新的紀錄時，回傳幾天沒備份；不用提醒就回傳 0 */
 const BACKUP_DAYS = 14;
 function backupDue(now = Date.now()) {
-  const recs = [...S.sessions, ...S.runs];
+  const recs = [...S.sessions, ...S.runs, ...S.body];
   if (now < S.backupSnooze || !recs.some((x) => (x.end || x.start) > S.lastBackup)) return 0;
   const since = S.lastBackup || recs.reduce((a, x) => Math.min(a, x.start), now); // 沒備份過就從第一筆紀錄算起
   const days = Math.floor((now - since) / 86400000);
@@ -594,11 +595,33 @@ function readRunForm() {
 }
 const dateInputValue = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** 日期欄位轉成紀錄時間：同一天保留原本的時間，今天用現在，補登過去的日子記在中午；沒填或是未來就回傳 0 */
+function startFrom(value, old) {
+  const [y, mo, da] = value.split('-').map(Number); const now = new Date();
+  const day = new Date(y, mo - 1, da, 12);
+  if (!value || startOfDay(day) > now) return 0;
+  return old && sameDay(old.start, day) ? old.start : sameDay(day, now) ? now.getTime() : day.getTime();
+}
+
+// ---------- 身體數據 ----------
+// 欄位 → [名稱, 單位, 最小, 最大]；體重存公斤，顯示單位和訓練重量分開，記在 S.units.body，預設 kg
+const BODY = {
+  kg: ['體重', '', 20, 400], fat: ['體脂', '%', 2, 70],
+  waist: ['腰圍', 'cm', 30, 250], hip: ['臀圍', 'cm', 30, 250], chest: ['胸圍', 'cm', 30, 250], arm: ['臂圍', 'cm', 10, 100], thigh: ['大腿圍', 'cm', 20, 150]
+};
+const bodyUnit = (k) => (k === 'kg' ? S.units.body || 'kg' : BODY[k][1]);
+const bodyNum = (k, v) => String(+(k === 'kg' ? disp(v, bodyUnit(k)) : v).toFixed(2));
+const bodyText = (k, v) => `${bodyNum(k, v)} ${bodyUnit(k)}`;
+const bodyUnitBtn = () => { const u = bodyUnit('kg'); return `<button type="button" class="unit-btn" style="display:inline-flex" data-a="swapBodyUnit" aria-label="體重單位：${u}，點一下換成 ${u === 'kg' ? 'lb' : 'kg'}">${u}${ICON.swap}</button>`; };
+const bodyKeys = () => Object.keys(BODY).filter((k) => S.body.some((r) => r[k] > 0));
+const lastBody = (k) => S.body.find((r) => r[k] > 0)?.[k];
+const addBodyBtn = '<button class="item accent" style="font-weight:700" data-a="bodySheet">＋ 記錄身體數據</button>';
+
 // ============================================================
 // 畫面狀態（不存檔）
 // ============================================================
 const ui = {
-  plansSeg: 'mine', recDays: null, menuFilter: '全部', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null, chartMode: 'top',
+  plansSeg: 'mine', recDays: null, menuFilter: '全部', libFilter: '全部', libSearch: '', histMonth: new Date(), histSel: null, chartEx: null, chartMode: 'top', bodyKey: 'kg',
   ob: null, picker: null, sheet: null, lastRoute: ''
 };
 
@@ -647,12 +670,12 @@ function go(path) { location.hash = '#/' + path; }
 function render() {
   if (!S.settings.onboarded && route().name !== 'onboarding') { ui.ob = null; go('onboarding'); return; }
   const r = route();
-  const tabRoutes = { today: 'today', plans: 'plans', menus: 'plans', menu: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', runs: 'history', me: 'me' };
+  const tabRoutes = { today: 'today', plans: 'plans', menus: 'plans', menu: 'plans', library: 'plans', day: 'plans', item: 'plans', ex: null, 'custom-new': null, history: 'history', session: 'history', prs: 'history', runs: 'history', body: 'history', me: 'me' };
   const fullscreen = ['workout', 'summary', 'onboarding'].includes(r.name);
   document.body.classList.toggle('no-tabs', fullscreen);
   const views = {
     today: vToday, plans: vPlans, menus: vMenus, menu: vMenuPreset, day: vDayEditor, item: vItemEditor, library: vLibrary, ex: vExercise, 'custom-new': vCustomForm,
-    history: vHistory, session: vSession, prs: vPRList, runs: vRunList, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
+    history: vHistory, session: vSession, prs: vPRList, runs: vRunList, body: vBody, me: vMe, onboarding: vOnboarding, workout: vWorkout, summary: vSummary
   };
   const fn = views[r.name] || vToday;
   let html;
@@ -693,7 +716,7 @@ function vToday() {
     h += `<div class="banner"><div class="grow"><b>訓練進行中：${esc(S.draft.title)}</b>已完成 ${draftDone(S.draft)} / ${draftTotal(S.draft)} 組</div>
       <button class="btn inline" data-a="go" data-to="workout">繼續</button></div>`;
   } else if (backupDue()) {
-    h += `<div class="banner" style="align-items:center"><div class="grow"><b>${S.lastBackup ? `已經 ${backupDue()} 天沒有備份` : '還沒有備份過訓練紀錄'}</b>${NATIVE ? '刪除 App' : '清除瀏覽器資料'}或遺失手機，紀錄就會不見。</div>
+    h += `<div class="banner" style="align-items:center"><div class="grow"><b>${S.lastBackup ? `已經 ${backupDue()} 天沒有備份` : '還沒有備份過紀錄'}</b>${NATIVE ? '刪除 App' : '清除瀏覽器資料'}或遺失手機，紀錄就會不見。</div>
       <button class="btn inline" data-a="exportBackup">備份</button>
       <button class="icon-btn" data-a="snoozeBackup" aria-label="3 天後再提醒">✕</button></div>`;
   }
@@ -1324,6 +1347,11 @@ function vHistory() {
       <div class="stats">${[['次數', `${monthRuns.length} 次`], ['時間', `${Math.round(sumOf(monthRuns, 'sec') / 60)} 分`], ['距離', kmText(sumOf(monthRuns, 'km'))]]
         .map(([k, v]) => `<div class="stat"><div class="k">${m.getMonth() + 1} 月${k}</div><div class="v">${v}</div></div>`).join('')}</div>`;
   }
+  // 身體數據
+  const bk = bodyKeys().slice(0, 3);
+  h += `<div class="section-title"><h2>身體數據</h2>${bk.length ? '<button class="link" data-a="go" data-to="body">曲線與全部</button>' : ''}</div>
+    ${bk.length ? `<div class="stats">${bk.map((k) => `<div class="stat"><div class="k">最近${BODY[k][0]}</div><div class="v">${bodyText(k, lastBody(k))}</div></div>`).join('')}</div>` : ''}
+    <div class="card p0 list">${addBodyBtn}</div>`;
   // 進步曲線
   const trainedIds = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
   const trainedEx = allExercises().filter((e) => trainedIds.has(e.id)).sort((a, b) => sortIndex(a) - sortIndex(b));
@@ -1370,6 +1398,23 @@ function vPRList() {
   return topbar({ left: backBtn('history', '紀錄'), title: '個人最佳紀錄' }) +
     `<div class="card p0 list">${prList().map((p) => `<div class="item"><span class="grow">${esc(p.e.name)}</span><b class="mono">${setText(p)}</b></div>`).join('')}</div>`;
 }
+function vBody() {
+  const keys = bodyKeys();
+  let h = topbar({ left: backBtn('history', '紀錄'), title: '身體數據' });
+  if (!keys.length) return h + `<div class="empty">還沒有身體數據</div><div class="card p0 list">${addBodyBtn}</div>`;
+  const k = keys.includes(ui.bodyKey) ? ui.bodyKey : keys[0];
+  const pts = S.body.filter((r) => r[k] > 0).map((r) => ({ t: r.start, v: +bodyNum(k, r[k]) })).reverse();
+  const first = pts[0], last = pts[pts.length - 1];
+  const diff = last.v - first.v; const days = Math.round((startOfDay(last.t) - startOfDay(first.t)) / 86400000);
+  h += `<div class="chips scroll" style="margin-bottom:8px">${keys.map((x) => `<button class="chip" data-a="bodyKey" data-v="${x}" aria-pressed="${x === k}">${BODY[x][0]}</button>`).join('')}</div>
+    <div class="card"><div class="row between" style="margin-bottom:10px"><div class="row" style="gap:6px"><b class="h-s">${last.v}${k === 'kg' ? '' : ` ${bodyUnit(k)}`}</b>${k === 'kg' ? bodyUnitBtn() : ''}</div>
+      ${pts.length > 1 ? `<span class="small sub">${days} 天 ${diff >= 0 ? '+' : '−'}${+Math.abs(diff).toFixed(2)} ${bodyUnit(k)}</span>` : ''}</div>
+      ${chartSVG(pts, `${BODY[k][0]}變化圖`)}</div>`;
+  return h + `<div class="card p0 list">${addBodyBtn}${S.body.map((r) => `<button class="item" data-a="bodySheet" data-id="${esc(r.id)}">
+    <div class="grow"><div class="name">${dateInputValue(new Date(r.start)).replace(/-/g, '/')}</div>
+    <div class="meta">${Object.keys(BODY).filter((x) => r[x] > 0).map((x) => `${BODY[x][0]} ${bodyText(x, r[x])}`).join(' · ')}</div>
+    ${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`).join('')}</div>`;
+}
 function vRunList() {
   return topbar({ left: backBtn('history', '紀錄'), title: '跑步紀錄' }) +
     (S.runs.length ? `<div class="card p0 list">${S.runs.map((r) => runRow(r, true)).join('')}</div>` : '<div class="empty">還沒有跑步紀錄</div>');
@@ -1383,7 +1428,7 @@ function chartSVG(pts, label) {
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   const x = (t) => L + (t1 === t0 ? 0.5 : (t - t0) / (t1 - t0)) * (W - L - R);
   const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(Math.round(v * 2) / 2)}</text>`; }).join('');
+  const grid = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="lbl" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${num(hi - lo < 10 ? v : Math.round(v * 2) / 2)}</text>`; }).join('');
   const line = pts.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${label}">${grid}
     <polyline class="ln" points="${line}"/>${pts.map((p) => `<circle class="pt" cx="${x(p.t)}" cy="${y(p.v)}" r="3.5"/>`).join('')}
@@ -1550,16 +1595,21 @@ async function shareFile(name, text, type, onDone) {
 function csvText() {
   const escCsv = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const p = (n) => String(n).padStart(2, '0');
-  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註,時間(分),距離(km),坡度(%)'];
-  for (const s of [...S.sessions, ...S.runs].sort((a, b) => a.start - b.start)) {
+  const lines = ['日期,菜單,動作,第幾組,重量(kg),次數,完成,備註,時間(分),距離(km),坡度(%)' + Object.entries(BODY).map(([k, b]) => `,${b[0]}(${b[1] || k})`).join('')];
+  const noBody = Object.keys(BODY).map(() => '');
+  for (const s of [...S.sessions, ...S.runs, ...S.body].sort((a, b) => a.start - b.start)) {
     const d = new Date(s.start);
     const ds = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    if (!s.sets && !s.type) { // 身體數據
+      lines.push([ds, '身體數據', '', '', '', '', '是', s.note || '', '', '', '', ...Object.keys(BODY).map((k) => (s[k] > 0 ? String(+s[k].toFixed(2)) : ''))].map(escCsv).join(','));
+      continue;
+    }
     if (!s.sets) { // 跑步
-      lines.push([ds, '有氧', RUN_TYPES[s.type] || '跑步', '', '', '', '是', s.note || '', String(+(s.sec / 60).toFixed(2)), s.km ? String(s.km) : '', s.incline ? String(s.incline) : ''].map(escCsv).join(','));
+      lines.push([ds, '有氧', RUN_TYPES[s.type] || '跑步', '', '', '', '是', s.note || '', String(+(s.sec / 60).toFixed(2)), s.km ? String(s.km) : '', s.incline ? String(s.incline) : '', ...noBody].map(escCsv).join(','));
       continue;
     }
     for (const r of [...s.sets].sort((a, b) => a.order - b.order || a.idx - b.idx)) {
-      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || '', '', '', ''].map(escCsv).join(','));
+      lines.push([ds, s.title, r.name, String(r.idx + 1), num(r.kg), String(r.reps), r.done ? '是' : '否', r.note || '', '', '', '', ...noBody].map(escCsv).join(','));
     }
   }
   return '\uFEFF' + lines.join('\n');
@@ -1789,18 +1839,60 @@ const A = {
     if (!(v.sec > 0 && v.sec < 86400)) { toast('請填跑步時間'); $('#run-form').elements.min.focus(); return; }
     if (!(v.km >= 0 && v.km <= 300)) { toast('距離請填 0–300 公里的數字'); $('#run-form').elements.km.focus(); return; }
     if (!(v.incline >= 0 && v.incline <= 40)) { toast('坡度請填 0–40 的數字'); $('#run-form').elements.incline.focus(); return; }
-    const [y, mo, da] = v.date.split('-').map(Number); const now = new Date();
-    const day = new Date(y, mo - 1, da, 12);
-    if (!v.date || startOfDay(day) > now) { toast('請選今天或以前的日期'); return; }
-    const old = S.runs.find((x) => x.id === id);
-    // 同一天就保留原本的時間；補登過去的日子記在中午
-    const start = old && sameDay(old.start, day) ? old.start : sameDay(day, now) ? now.getTime() : day.getTime();
+    const old = S.runs.find((x) => x.id === id); const start = startFrom(v.date, old);
+    if (!start) { toast('請選今天或以前的日期'); return; }
     const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note };
     S.runs = [run, ...S.runs.filter((x) => x !== old)].sort((a, b) => b.start - a.start);
     save(); closeSheet(); render(); toast(old ? '已更新跑步紀錄' : `已記錄跑步 ${Fmt.clock(run.sec)}`);
   },
   deleteRun(d) {
     actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.runs = S.runs.filter((x) => x.id !== d.id); save(); render(); } }]);
+  },
+
+  // 身體數據
+  bodyKey(d) { ui.bodyKey = d.v; render(); },
+  bodySheet(d) {
+    const r = S.body.find((x) => x.id === d.id);
+    const field = (k) => `<div class="field grow"><span>${k === 'kg' ? `體重 ${bodyUnitBtn()}` : `${BODY[k][0]}（${bodyUnit(k)}）`}</span><input class="input" name="${k}" aria-label="${BODY[k][0]}" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="${!r && lastBody(k) ? `上次 ${bodyNum(k, lastBody(k))}` : ''}" value="${r?.[k] > 0 ? bodyNum(k, r[k]) : ''}"></div>`;
+    openSheet({
+      title: r ? '編輯身體數據' : '記錄身體數據', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
+      right: `<button class="navbtn bold" data-a="saveBody">儲存</button>`,
+      body: `<form id="body-form" data-id="${r ? esc(r.id) : ''}" onsubmit="return false">
+        <p class="foot" style="margin-top:0">填有量的項目就好。</p><div class="grid2" style="align-items:end">${Object.keys(BODY).map(field).join('')}</div>
+        <label class="field"><span>日期</span><input class="input" type="date" name="date" max="${dateInputValue(new Date())}" value="${dateInputValue(new Date(r?.start ?? Date.now()))}"></label>
+        <label class="field"><span>備註（選填）</span><input class="input" name="note" autocomplete="off" placeholder="例如：早上空腹量" value="${esc(r?.note)}"></label>
+        <button type="button" class="btn" data-a="saveBody">儲存</button>
+        ${r ? `<button type="button" class="btn secondary danger mt8" data-a="deleteBody" data-id="${esc(r.id)}">刪除這筆身體數據</button>` : ''}</form>`
+    });
+  },
+  /** 換體重單位：自己輸入的數字不變只改單位，帶入的舊紀錄才換算 */
+  swapBodyUnit() {
+    S.units.body = bodyUnit('kg') === 'kg' ? 'lb' : 'kg'; save(); render();
+    const form = $('#body-form'); if (!form) return;
+    const el = form.elements.kg; const old = S.body.find((x) => x.id === form.dataset.id)?.kg;
+    if (old && el.value === el.defaultValue) el.value = el.defaultValue = bodyNum('kg', old);
+    if (el.placeholder) el.placeholder = `上次 ${bodyNum('kg', lastBody('kg'))}`;
+    form.querySelector('.unit-btn').outerHTML = bodyUnitBtn();
+  },
+  saveBody() {
+    const form = $('#body-form'); const f = form.elements; const rec = {};
+    for (const [k, [name, , min, max]] of Object.entries(BODY)) {
+      const raw = f[k].value.trim().replace(',', '.'); if (!raw) continue;
+      const v = k === 'kg' ? toKg(Number(raw), bodyUnit(k)) : Number(raw);
+      if (!(v >= min && v <= max)) { toast(`${name}請填 ${bodyNum(k, min)}–${bodyNum(k, max)} 的數字`); f[k].focus(); return; }
+      rec[k] = v;
+    }
+    if (!Object.keys(rec).length) { toast('請至少填一項'); return; }
+    const old = S.body.find((x) => x.id === form.dataset.id); const start = startFrom(f.date.value, old);
+    if (!start) { toast('請選今天或以前的日期'); return; }
+    // 一天一筆：那天已經有別的紀錄就合併，這次有填的項目優先
+    const same = S.body.find((x) => x !== old && sameDay(x.start, start));
+    const item = { ...same, ...rec, id: old?.id || same?.id || uid(), start, note: f.note.value.trim() || same?.note || '' };
+    S.body = [item, ...S.body.filter((x) => x !== old && x !== same)].sort((a, b) => b.start - a.start);
+    save(); closeSheet(); render(); toast(same ? '已合併到當天的紀錄' : old ? '已更新身體數據' : '已記錄身體數據');
+  },
+  deleteBody(d) {
+    actionSheet('刪除這筆身體數據？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.body = S.body.filter((x) => x.id !== d.id); save(); render(); } }]);
   },
 
   // 菜單
@@ -1980,7 +2072,7 @@ const A = {
   setUnit(d) { S.settings.unit = d.v; save(); render(); },
   stepRest(d) { S.settings.defaultRest = clamp(S.settings.defaultRest + (+d.d), 30, 180); save(); render(); },
   exportCSV() {
-    if (!S.sessions.length && !S.runs.length) { toast('還沒有訓練紀錄'); return; }
+    if (!S.sessions.length && !S.runs.length && !S.body.length) { toast('還沒有紀錄'); return; }
     shareFile('今天練什麼-訓練紀錄.csv', csvText(), 'text/csv');
   },
   exportBackup() {
@@ -2049,7 +2141,7 @@ const CH = {
       try {
         const obj = JSON.parse(reader.result); const data = obj.data || obj;
         if (!data.settings || !Array.isArray(data.routines) || !Array.isArray(data.sessions)) throw new Error('格式不對');
-        actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄、${data.runs?.length || 0} 筆跑步紀錄）。`, [{
+        actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄、${data.runs?.length || 0} 筆跑步紀錄、${data.body?.length || 0} 筆身體數據）。`, [{
           label: '還原', danger: true, run: () => {
             const dd = defaults(); S = migrate({ ...dd, v: data.v || 1, ...data, settings: { ...dd.settings, ...data.settings } });
             S.lastBackup = Date.parse(obj.exported) || S.lastBackup; // 這份檔案本身就是備份
@@ -2125,7 +2217,7 @@ document.addEventListener('change', (e) => {
   if (el) CH[el.dataset.ch]?.(el, el.dataset);
 });
 // 在數字輸入框按「完成」收起鍵盤
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.set-row input, .bare, #run-form input')) e.target.blur(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.set-row input, .bare, #run-form input, #body-form input')) e.target.blur(); });
 // 點進輸入框時全選，方便直接改數字
 document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row input')) setTimeout(() => e.target.select(), 0); });
 
