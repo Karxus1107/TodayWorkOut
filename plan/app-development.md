@@ -2,7 +2,7 @@
 
 2027-01-01 · Karxus
 
-第一版規劃的 6 項功能都已完成，iOS App 也能裝到 iPhone 上使用。備份提醒、身體數據和 Apple 健康和主畫面小工具也已完成。
+第一版規劃的 6 項功能都已完成，iOS App 也能裝到 iPhone 上使用。備份提醒、身體數據、Apple 健康和主畫面小工具也已完成。
 
 本文件延續 2026-12-17 的[功能規劃](https://claude.ai/artifact/TJMTtq6Vo9RdfWmxxeBHZj)，並更新成目前的實際狀況。
 
