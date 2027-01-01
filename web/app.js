@@ -2,6 +2,7 @@
 // 依 iOS SwiftUI 版的功能改寫。所有資料存在這支手機的瀏覽器（localStorage），不需要登入。
 import { CATALOG, BUILTIN_PROGRAMS, PROGRAM_DAYS, EXTRA_MENUS } from './data.js';
 import { poseSvg } from './poses.js';
+import { REGIONS, menuMuscles, muscleSvg } from './muscles.js';
 
 // 在 iOS App（ios/）裡執行時才有；網頁版是 undefined
 const NATIVE = window.webkit?.messageHandlers?.native;
@@ -346,6 +347,17 @@ const dayPreview = (day) => {
   const names = day.items.map((it) => exById(it.ex)?.name).filter(Boolean);
   return names.slice(0, 3).join('、') + (names.length > 3 ? '…' : '');
 };
+/** 菜單的主要／次要肌群圖；items 是 [{ ex, sets }]（內建菜單是 key），沒有動作就不畫 */
+const muscleNames = (keys) => keys.map((k) => REGIONS[k]).join('、');
+const dayMuscles = (items) => menuMuscles(items.map((it) => [exById(it.ex ?? it.key), it.sets]).filter(([e]) => e));
+function muscleThumb(items, style = '') {
+  const m = dayMuscles(items); if (!m.main.length) return '';
+  return `<span class="mm-thumb" style="${style}" role="img" aria-label="主要肌群：${muscleNames(m.main)}${m.sub.length ? `；次要肌群：${muscleNames(m.sub)}` : ''}">${muscleSvg(m)}</span>`;
+}
+function muscleCard(items) {
+  const m = dayMuscles(items); if (!m.main.length) return '';
+  return `<div class="card mm-card">${muscleSvg(m)}<dl class="mm-legend small"><dt>主要</dt><dd>${muscleNames(m.main)}</dd>${m.sub.length ? `<dt class="sub2">次要</dt><dd>${muscleNames(m.sub)}</dd>` : ''}</dl></div>`;
+}
 const weekdayText = (day) => (day.weekdays.length ? '每週' + [...day.weekdays].sort().map((w) => WD[w - 1]).join('、') : '依順序輪替');
 const planText = (it) => `${it.sets} 組 × ${it.min === it.max ? it.min : `${it.min}–${it.max}`} 下`;
 const nextDay = (r) => (r.days.length ? r.days[((r.next % r.days.length) + r.days.length) % r.days.length] : null);
@@ -788,16 +800,16 @@ function vToday() {
   }
 
   if (res.type === 'train') {
-    const d = res.day;
-    h += `<div class="card hl p20 stack">
+    const d = res.day; const t = getToday();
+    const live = S.draft?.dayId === d.id; // 這天正在練：改的是進行中的訓練
+    const items = live ? S.draft.exercises.map((e) => ({ ex: e.exId, sets: e.sets.length })) : d.items.map((it) => ({ ex: t.swaps[it.id] || it.ex, sets: it.sets }));
+    h += `<div class="card hl p20 stack"><div class="row"><div class="grow stack">
       <div class="kicker">今天練 · ${dayIndexText(d)} · ${esc(d.parts)}</div>
       <h2 class="h-xl">${esc(d.name)}</h2>
-      <div class="foot">${d.items.length} 個動作 · ${daySets(d)} 組 · 約 ${dayMinutes(d)} 分鐘 · 來自「${res.routine.source === 'auto' ? 'App 推薦' : '我的課表'}」</div>
+      <div class="foot">${d.items.length} 個動作 · ${daySets(d)} 組 · 約 ${dayMinutes(d)} 分鐘 · 來自「${res.routine.source === 'auto' ? 'App 推薦' : '我的課表'}」</div></div>${muscleThumb(items, 'height:120px')}</div>
       <button class="btn mt8" data-a="startWorkout" data-day="${d.id}">▶︎ 開始訓練</button></div>`;
     h += weekStrip();
-    const live = S.draft?.dayId === d.id; // 這天正在練：改的是進行中的訓練
     h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">${live ? '訓練中也可以更動' : '可換動作、拖曳排序'}</span></div>`;
-    const t = getToday();
     h += live ? draftList() : `<div class="card p0 list">${todayItems(d).map((it, i) => {
       const ex = exById(t.swaps[it.id] || it.ex);
       const last = ex ? lastSets(ex) : [];
@@ -1135,7 +1147,7 @@ function routineSection(r) {
     h += `<button class="card ${isNext ? 'hl' : ''}" style="display:block;width:100%;text-align:left" data-a="go" data-to="day/${r.id}/${d.id}">
       <div class="row between"><span class="small sub">DAY ${i + 1} · ${esc(weekdayText(d))}</span>${isNext ? '<span class="badge">下一次</span>' : ''}</div>
       <div class="row mt8"><div class="grow"><div class="h-s">${esc(d.name)}</div><div class="foot">${esc(d.parts || '—')} · ${dayCountLine(d)} · 約 ${dayMinutes(d)} 分鐘</div>
-      ${d.items.length ? `<div class="small sub mt8">${esc(dayPreview(d))}</div>` : ''}</div><span class="chev">${ICON.chev}</span></div></button>`;
+      ${d.items.length ? `<div class="small sub mt8">${esc(dayPreview(d))}</div>` : ''}</div>${muscleThumb(d.items)}<span class="chev">${ICON.chev}</span></div></button>`;
   });
   if (!r.days.length) h += `<div class="empty">還沒有任何一天。按「加一天」開始安排。</div>`;
   return h;
@@ -1154,7 +1166,7 @@ function recommendSection() {
     h += `<div class="card stack ${inUse ? 'hl' : ''}">
       <div class="row between"><h2 class="h-s">${esc(c.title)}</h2>${inUse ? '<span class="badge">使用中</span>' : ''}</div>
       <div class="foot">${esc(c.subtitle)}</div>
-      <div class="combo-days">${c.days.map((d, i) => `<div class="small"><b>DAY ${i + 1}</b>　${esc(shortDayName(d.name))}<span class="sub">・${esc(d.parts)}・${d.items.length} 個動作${d.weekdays.length ? `・週${d.weekdays.map((w) => WD[w - 1]).join('、')}` : ''}</span></div>`).join('')}</div>
+      <div class="combo-days">${c.days.map((d, i) => `<div class="small row"><div class="grow"><b>DAY ${i + 1}</b>　${esc(shortDayName(d.name))}<span class="sub">・${esc(d.parts)}・${d.items.length} 個動作${d.weekdays.length ? `・週${d.weekdays.map((w) => WD[w - 1]).join('、')}` : ''}</span></div>${muscleThumb(d.items, 'height:56px')}</div>`).join('')}</div>
       <button class="btn ${inUse ? 'secondary' : ''}" data-a="useCombo" data-key="${c.key}" data-n="${n}">${inUse ? '重新套用到我的課表' : '套用到我的課表'}</button></div>`;
   }
   h += `<div class="section-title"><h2>菜單庫</h2><span class="small sub">單日菜單</span></div>
@@ -1174,8 +1186,8 @@ function menuRows(list, { pick = false } = {}) {
     const body = `<div class="name">${esc(m.name)} ${m.preset ? '' : '<span class="badge">自建</span>'}</div><div class="meta">${menuMeta(m)}</div>
       ${m.items.length ? `<div class="meta">${esc(dayPreview(m))}</div>` : ''}`;
     return pick
-      ? `<button class="item" data-a="addMenu" data-id="${esc(m.id)}"><div class="grow">${body}</div><span class="accent" style="font-weight:700">選擇</span></button>`
-      : `<div class="item"><button class="grow" style="text-align:left" data-a="go" data-to="${esc(to)}">${body}</button>
+      ? `<button class="item" data-a="addMenu" data-id="${esc(m.id)}"><div class="grow">${body}</div>${muscleThumb(m.items)}<span class="accent" style="font-weight:700">選擇</span></button>`
+      : `<div class="item"><button class="grow row" style="text-align:left" data-a="go" data-to="${esc(to)}"><div class="grow">${body}</div>${muscleThumb(m.items)}</button>
         <button class="icon-btn" data-a="addMenu" data-id="${esc(m.id)}" aria-label="加到我的課表" style="font-size:22px;font-weight:700">＋</button></div>`;
   }).join('');
 }
@@ -1203,7 +1215,7 @@ function vMenuPreset(id) {
   if (!m) { go('menus'); return null; }
   return topbar({ left: backBtn('menus', '菜單庫'), title: '' }) +
     `<div class="kicker">預設單日菜單${m.type ? ' · ' + esc(m.type) : ''}</div><h1 class="h-xl">${esc(m.name)}</h1>
-    <div class="foot">${menuMeta(m)}</div>
+    <div class="foot" style="margin-bottom:16px">${menuMeta(m)}</div>${muscleCard(m.items)}
     <div class="card p0 list mt16">${m.items.map((it, i) => {
       const ex = exById(it.ex);
       return `<button class="item" data-a="exSheet" data-id="${esc(it.ex)}"><span class="num-dot">${i + 1}</span>
@@ -1266,6 +1278,8 @@ function vDayEditor(rid, did) {
       `<button data-a="toggleWd" data-rid="${rid}" data-did="${did}" data-w="${i + 1}" aria-pressed="${d.weekdays.includes(i + 1)}">${w}</button>`).join('')}</div></div>
       <div class="group-foot">不選代表依順序輪替；有選的話，當天就會練這份菜單。</div>`;
   }
+  const mc = muscleCard(d.items);
+  if (mc) h += `<div class="group-label">練到的肌群</div>${mc}`;
   h += `<div class="group-label">動作（${d.items.length} 個・${daySets(d)} 組・約 ${dayMinutes(d)} 分鐘）</div><div class="card p0 list">`;
   d.items.forEach((it, i) => {
     const ex = exById(it.ex);
@@ -1730,7 +1744,7 @@ const A = {
     const r = activeRoutine(); if (!r) return;
     openSheet({
       title: '改練別的部位', left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
-      body: `<div class="card p0 list">${r.days.map((d) => `<button class="item" data-a="pickDay" data-id="${d.id}"><div class="grow"><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.parts)} · ${dayCountLine(d)}</div></div></button>`).join('')}</div>`
+      body: `<div class="card p0 list">${r.days.map((d) => `<button class="item" data-a="pickDay" data-id="${d.id}"><div class="grow"><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.parts)} · ${dayCountLine(d)}</div></div>${muscleThumb(d.items)}</button>`).join('')}</div>`
     });
   },
   pickDay(d) { Object.assign(getToday(), { overrideDayId: d.id, skipped: false, forceTrain: true, swaps: {}, order: [] }); save(); closeSheet(); render(); },
