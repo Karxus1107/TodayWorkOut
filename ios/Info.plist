@@ -7,7 +7,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>今天練什麼</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>讀取你的體重，放進身體數據的紀錄與曲線。</string>
+	<string>讀取你的體重和跑步，自動放進身體數據與跑步紀錄。</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>把你完成的重訓和跑步寫入「健康」App。</string>
 	<key>NSSupportsLiveActivities</key>
