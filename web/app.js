@@ -115,11 +115,12 @@ function save() {
   catch (e) { toast('儲存失敗：手機空間不足？'); console.error(e); }
   syncNative();
 }
-/** 讓 iOS App 另存備份、顯示休息倒數與結束通知、訓練中保持螢幕常亮、套用深淺色 */
+/** 讓 iOS App 另存備份、更新主畫面小工具、顯示休息倒數與結束通知、訓練中保持螢幕常亮、套用深淺色 */
 function syncNative() {
   NATIVE?.postMessage({
     type: 'sync', state: JSON.stringify(S), rest: S.draft?.restEnd || 0,
     restTotal: S.draft?.restTotal || 0, next: S.draft ? nextSetText(S.draft) : '',
+    widget: JSON.stringify(widgetDays()),
     sound: S.settings.sound, awake: !!S.draft, theme: S.settings.appearance
   });
 }
@@ -373,23 +374,27 @@ function todayItems(day) {
   return [...day.items].sort((a, b) => at(a) - at(b));
 }
 
-function resolveToday() {
+/** 傳之後的日期就是預測那天，不套用今天的臨時調整 */
+function resolveToday(now = new Date()) {
   const r = activeRoutine(); const rot = r && nextDay(r);
   if (!r || !rot) return { type: 'empty' };
-  const t = getToday(); const now = new Date();
+  const t = sameDay(now, new Date()) ? getToday() : {};
+  const on = (date) => r.days.find((d) => d.weekdays.includes(weekdayOf(date)));
+  // 有指定星期幾就照星期找下一次，沒有就照順序輪
+  const next = [1, 2, 3, 4, 5, 6, 7].map((n) => on(addDays(now, n))).find(Boolean) || rot;
   if (!t.forceTrain) {
     const s = S.sessions.find((x) => sameDay(x.start, now));
-    if (s) return { type: 'done', session: s, next: rot, routine: r };
+    if (s) return { type: 'done', session: s, next, routine: r };
   }
   if (t.overrideDayId) {
     const d = r.days.find((x) => x.id === t.overrideDayId);
     if (d) return { type: 'train', day: d, routine: r };
   }
-  if (t.skipped) return { type: 'rest', next: rot, routine: r };
+  if (t.skipped) return { type: 'rest', next, routine: r };
   if (r.days.some((d) => d.weekdays.length)) {
-    const d = r.days.find((x) => x.weekdays.includes(weekdayOf(now)));
+    const d = on(now);
     if (d) return { type: 'train', day: d, routine: r };
-    return t.forceTrain ? { type: 'train', day: rot, routine: r } : { type: 'rest', next: rot, routine: r };
+    return t.forceTrain ? { type: 'train', day: rot, routine: r } : { type: 'rest', next, routine: r };
   }
   return { type: 'train', day: rot, routine: r };
 }
@@ -816,6 +821,25 @@ function vToday() {
   return h;
 }
 
+/** 主畫面小工具的內容（ios/Sources/RestShared/TodayMenu.swift）：今天起 14 天，沒打開 App 也能換到隔天 */
+function widgetDays() {
+  const today = startOfDay(new Date());
+  return Array.from({ length: 14 }, (_, i) => {
+    const date = addDays(today, i); const res = resolveToday(date);
+    const out = { t: +date, kicker: '今天練什麼', title: '還沒有課表', sub: '打開 App 建立菜單', foot: '', done: false, items: [] };
+    if (!i && S.draft) {
+      return { ...out, kicker: '訓練中', title: S.draft.title, sub: '打開 App 繼續', foot: `${S.draft.exercises.length} 個動作 · ${draftTotal(S.draft)} 組`,
+        items: S.draft.exercises.map((e) => ({ name: e.name, sets: e.sets.length })) };
+    }
+    const next = res.next ? `下一次：${res.next.name}` : '';
+    if (res.type === 'done') return { ...out, kicker: '✓ 今天已完成', title: res.session.title, sub: next, done: true };
+    if (res.type === 'rest') return { ...out, kicker: '今天休息', title: !i && getToday().skipped ? '今天跳過' : '休息日', sub: next };
+    if (res.type !== 'train') return out;
+    const d = res.day; const swaps = i ? {} : getToday().swaps;
+    return { ...out, kicker: '今天練', title: d.name, sub: d.parts, foot: `${d.items.length} 個動作 · 約 ${dayMinutes(d)} 分鐘`,
+      items: (i ? d.items : todayItems(d)).map((it) => ({ name: exById(swaps[it.id] || it.ex)?.name || '動作', sets: it.sets })) };
+  });
+}
 function weekStrip() {
   const start = startOfWeek(new Date()); const today = startOfDay(new Date());
   let h = '<div class="week">';
