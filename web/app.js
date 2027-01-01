@@ -80,7 +80,7 @@ function defaults() {
     v: 3,
     settings: {
       onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
-      appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, runGoal: 0, hideInstallTip: false
+      appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, runGoal: 0, hideInstallTip: false, health: false
     },
     custom: [],       // 自訂動作
     favs: [],         // 收藏的動作 id
@@ -91,6 +91,7 @@ function defaults() {
     body: [],         // 身體數據（新 → 舊），一天一筆
     today: null,      // 只對今天有效的調整
     draft: null,      // 進行中的訓練（關掉 App 也會保留）
+    healthAnchor: '', // Apple 健康的體重讀到哪裡，只有 App 會用
     lastBackup: 0,    // 上次成功匯出備份的時間
     backupSnooze: 0,  // 在這個時間之前不再提醒備份
     lastSummary: null
@@ -617,6 +618,34 @@ const bodyKeys = () => Object.keys(BODY).filter((k) => S.body.some((r) => r[k] >
 const lastBody = (k) => S.body.find((r) => r[k] > 0)?.[k];
 const addBodyBtn = '<button class="item accent" style="font-weight:700" data-a="bodySheet">＋ 記錄身體數據</button>';
 
+// ---------- Apple 健康（只有 App 有，見 ios/Sources/TodayWorkout/Health.swift） ----------
+const health = (op, data) => { if (NATIVE && S.settings.health) NATIVE.postMessage({ type: 'health', op, ...data }); };
+const healthSession = (s) => health('save', { id: s.id, kind: 'strength', name: s.title, start: s.start, end: s.end });
+/** 跑步存的是記錄當下的時間，所以往回推跑了多久 */
+const healthRun = (r) => health('save', { id: r.id, kind: 'run', name: RUN_TYPES[r.type] || '跑步', start: r.start - r.sec * 1000, end: r.start, km: r.km, indoor: r.type === 'treadmill' });
+const healthWeights = () => health('weights', { anchor: S.healthAnchor });
+/** 把「健康」的體重併進身體數據：一天一筆、取當天最後一次；自己填的體重不覆蓋 */
+function mergeWeights(list) {
+  const days = new Set();
+  for (const { t, kg } of list) {
+    if (!(kg >= BODY.kg[2] && kg <= BODY.kg[3])) continue;
+    const day = S.body.find((r) => sameDay(r.start, t));
+    if (!day) { S.body.push({ id: uid(), start: t, kg, hk: true, note: '' }); days.add(+startOfDay(t)); }
+    else if (!day.kg || day.hk) { Object.assign(day, { kg, hk: true }); days.add(+startOfDay(t)); }
+  }
+  S.body.sort((a, b) => b.start - a.start);
+  return days.size;
+}
+window.nativeHealth = ({ error, anchor, canWrite, weights }) => {
+  const asked = ui.healthAsked; ui.healthAsked = false;
+  const how = '請到「設定 → 隱私權與安全性 → 健康」允許';
+  if (error) { toast(error === 'denied' ? `沒有寫入 Apple 健康，${how}` : 'Apple 健康同步失敗'); return; }
+  const n = mergeWeights(weights); S.healthAnchor = anchor; save();
+  if (n && ['history', 'body'].includes(route().name)) render(); // 其他畫面不重畫，避免打斷輸入
+  if (asked && !canWrite) toast(`還不能寫入訓練，${how}`);
+  else if (asked || n) toast(n ? `已從 Apple 健康帶入 ${n} 天的體重` : '已連接 Apple 健康');
+};
+
 // ============================================================
 // 畫面狀態（不存檔）
 // ============================================================
@@ -982,7 +1011,7 @@ function finishWorkout() {
       exId: ex.exId, name: ex.name, order: ei, idx: si, kg: setKg(s, exUnit(d, ex)), reps: Math.max(0, Math.round(+s.r || 0)), done: s.done, note: ex.note
     })))
   };
-  S.sessions.unshift(session);
+  S.sessions.unshift(session); healthSession(session);
   S.sessions.sort((a, b) => b.start - a.start);
   // 輪替：練完自動換下一天
   const r = S.routines.find((x) => x.id === d.routineId);
@@ -1413,7 +1442,7 @@ function vBody() {
   return h + `<div class="card p0 list">${addBodyBtn}${S.body.map((r) => `<button class="item" data-a="bodySheet" data-id="${esc(r.id)}">
     <div class="grow"><div class="name">${dateInputValue(new Date(r.start)).replace(/-/g, '/')}</div>
     <div class="meta">${Object.keys(BODY).filter((x) => r[x] > 0).map((x) => `${BODY[x][0]} ${bodyText(x, r[x])}`).join(' · ')}</div>
-    ${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`).join('')}</div>`;
+    ${r.hk ? '<div class="meta">體重來自 Apple 健康</div>' : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`).join('')}</div>`;
 }
 function vRunList() {
   return topbar({ left: backBtn('history', '紀錄'), title: '跑步紀錄' }) +
@@ -1472,6 +1501,8 @@ function vMe() {
       <div class="fr"><span class="grow">預設組間休息</span><div class="stepper"><button data-a="stepRest" data-d="-15" aria-label="減少">−</button><span class="v">${st.defaultRest} 秒</span><button data-a="stepRest" data-d="15" aria-label="增加">＋</button></div></div>
       <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
+    ${NATIVE ? `<div class="group-label">Apple 健康</div><div class="form-group">${sw('health', '和「健康」App 同步')}</div>
+    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重。</div>` : ''}
     <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
@@ -1565,7 +1596,7 @@ function toast(msg, undo) {
   const el = $('#toast'); el.textContent = msg; ui.toastFn = undo || null;
   if (undo) el.insertAdjacentHTML('beforeend', '<button data-a="toastAction">復原</button>');
   el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2400);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), undo || msg.length > 20 ? 6000 : 2400);
 }
 
 const isStandalone = () => !!NATIVE || window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -1843,10 +1874,11 @@ const A = {
     if (!start) { toast('請選今天或以前的日期'); return; }
     const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note };
     S.runs = [run, ...S.runs.filter((x) => x !== old)].sort((a, b) => b.start - a.start);
+    healthRun(run);
     save(); closeSheet(); render(); toast(old ? '已更新跑步紀錄' : `已記錄跑步 ${Fmt.clock(run.sec)}`);
   },
   deleteRun(d) {
-    actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.runs = S.runs.filter((x) => x.id !== d.id); save(); render(); } }]);
+    actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.runs = S.runs.filter((x) => x.id !== d.id); health('delete', { id: d.id }); save(); render(); } }]);
   },
 
   // 身體數據
@@ -1887,7 +1919,7 @@ const A = {
     if (!start) { toast('請選今天或以前的日期'); return; }
     // 一天一筆：那天已經有別的紀錄就合併，這次有填的項目優先
     const same = S.body.find((x) => x !== old && sameDay(x.start, start));
-    const item = { ...same, ...rec, id: old?.id || same?.id || uid(), start, note: f.note.value.trim() || same?.note || '' };
+    const item = { ...same, ...rec, hk: rec.kg ? undefined : same?.hk, id: old?.id || same?.id || uid(), start, note: f.note.value.trim() || same?.note || '' };
     S.body = [item, ...S.body.filter((x) => x !== old && x !== same)].sort((a, b) => b.start - a.start);
     save(); closeSheet(); render(); toast(same ? '已合併到當天的紀錄' : old ? '已更新身體數據' : '已記錄身體數據');
   },
@@ -2063,7 +2095,7 @@ const A = {
   histMonth(d) { const m = ui.histMonth; ui.histMonth = new Date(m.getFullYear(), m.getMonth() + (+d.d), 1); ui.histSel = null; render(); },
   histDay(d) { const t = new Date(+d.t); ui.histSel = ui.histSel && sameDay(ui.histSel, t) ? null : t; render(); },
   deleteSession(d) {
-    actionSheet('刪除這筆訓練紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.sessions = S.sessions.filter((s) => s.id !== d.id); save(); go('history'); } }]);
+    actionSheet('刪除這筆訓練紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.sessions = S.sessions.filter((s) => s.id !== d.id); health('delete', { id: d.id }); save(); go('history'); } }]);
   },
 
   // 我的
@@ -2132,7 +2164,7 @@ const IN = {
   pickerSearch(v) { ui.picker.q = v; $('#picker-list').innerHTML = pickerHTML(); }
 };
 const CH = {
-  setting(el, d) { S.settings[d.k] = el.checked; save(); if (d.k === 'sound' && el.checked) { unlockAudio(); beep(); } },
+  setting(el, d) { S.settings[d.k] = el.checked; save(); if (d.k === 'sound' && el.checked) { unlockAudio(); beep(); } if (d.k === 'health' && el.checked) { ui.healthAsked = true; healthWeights(); } },
   chartEx(el) { ui.chartEx = el.value; render(); },
   importBackup(el) {
     const file = el.files?.[0]; if (!file) return;
@@ -2224,6 +2256,7 @@ document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row inp
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    healthWeights();
     if (S.draft && route().name === 'workout') keepAwake(true);
     if (S.today && S.today.dayKey !== dayKey() && route().name === 'today') render(); // 過了午夜
   }
@@ -2238,6 +2271,7 @@ if (!S) { S = defaults(); seed(); save(); }
 applyTheme();
 render();
 syncNative();
+healthWeights();
 if (S.draft && route().name === 'workout') keepAwake(true);
 
 // 請瀏覽器不要自動清掉資料

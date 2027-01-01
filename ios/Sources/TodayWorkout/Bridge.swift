@@ -13,6 +13,9 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
     private let backup = URL.applicationSupportDirectory.appending(path: "state.json")
     private weak var webView: WKWebView?
     private let liveRest = LiveRest()
+    private lazy var health = Health { [weak self] json in
+        self?.webView?.evaluateJavaScript("window.nativeHealth?.(\(json))")
+    }
     private var restEnd = -1.0 // -1：啟動後第一次同步一定要處理
 
     func makeWebView() -> WKWebView {
@@ -65,6 +68,8 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
             scheduleRest(endMs: rest, sound: body["sound"] as? Bool ?? true)
             liveRest.sync(end: Date(timeIntervalSince1970: rest / 1000),
                           total: body["restTotal"] as? Double ?? 0, next: body["next"] as? String ?? "")
+        case "health":
+            health.handle(body)
         case "haptic":
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case "share":

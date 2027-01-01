@@ -4,6 +4,7 @@ bundleID: dev.workers.gymday.todayworkout
 product: TodayWorkout
 iconPath: AppIcon.png
 infoPath: Info.plist
+entitlementsPath: App.entitlements
 resources:
   - ../web
 extensions:

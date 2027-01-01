@@ -6,6 +6,10 @@
 	<string>zh-Hant</string>
 	<key>CFBundleDisplayName</key>
 	<string>今天練什麼</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>讀取你的體重，放進身體數據的紀錄與曲線。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>把你完成的重訓和跑步寫入「健康」App。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UILaunchScreen</key>
