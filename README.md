@@ -8,7 +8,7 @@
 | --- | --- |
 | `web/` | 網頁版 PWA，免 Mac，可部署到 Cloudflare Pages 後加到 iPhone 主畫面 |
 | `ios/` | iOS App：把 `web/` 包成 App 的原生外殼，用 xtool 建置 |
-| `plan/` | 訓練菜單：`programs.md`（內建課表一週 2–6 練）、`four-day-menu.md`（原本的四天分化基底） |
+| `plan/` | `app-development.md`（App 開發計畫書）；訓練菜單：`programs.md`（內建課表一週 2–6 練）、`four-day-menu.md`（原本的四天分化基底） |
 
 ## 主要功能
 
@@ -22,6 +22,7 @@
 - 自訂計畫：編輯每天的動作與組數
 - 歷史紀錄與進度追蹤
 - 自動建議漸進加重
+- 備份提醒：14 天沒備份、而且有新紀錄時，今日頁會提醒
 
 ## 網頁版部署
 

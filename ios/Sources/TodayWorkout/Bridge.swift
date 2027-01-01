@@ -108,6 +108,10 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
         let file = URL.temporaryDirectory.appending(path: name)
         do { try Data(text.utf8).write(to: file, options: .atomic) } catch { print("匯出失敗：\(error)"); return }
         let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        // 選了又取消也會呼叫，所以只回報真的完成的那次
+        sheet.completionWithItemsHandler = { [weak self] _, completed, _, _ in
+            if completed { self?.webView?.evaluateJavaScript("window.nativeShared?.()") }
+        }
         sheet.popoverPresentationController?.sourceView = webView // iPad 沒設會閃退
         webView?.window?.rootViewController?.present(sheet, animated: true)
     }

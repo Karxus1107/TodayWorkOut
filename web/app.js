@@ -90,6 +90,8 @@ function defaults() {
     runs: [],         // 跑步紀錄（新 → 舊），和重訓分開存，沒重訓的日子也能記
     today: null,      // 只對今天有效的調整
     draft: null,      // 進行中的訓練（關掉 App 也會保留）
+    lastBackup: 0,    // 上次成功匯出備份的時間
+    backupSnooze: 0,  // 在這個時間之前不再提醒備份
     lastSummary: null
   };
 }
@@ -361,6 +363,13 @@ function getToday() {
   return S.today;
 }
 
+/** 今天要練的項目，套用只對今天有效的順序；不在 order 裡的排在後面 */
+function todayItems(day) {
+  const order = getToday().order || [];
+  const at = (it) => { const i = order.indexOf(it.id); return i < 0 ? order.length : i; };
+  return [...day.items].sort((a, b) => at(a) - at(b));
+}
+
 function resolveToday() {
   const r = activeRoutine(); const rot = r && nextDay(r);
   if (!r || !rot) return { type: 'empty' };
@@ -380,6 +389,16 @@ function resolveToday() {
     return t.forceTrain ? { type: 'train', day: rot, routine: r } : { type: 'rest', next: rot, routine: r };
   }
   return { type: 'train', day: rot, routine: r };
+}
+
+/** 超過 14 天沒備份、而且之後有新的紀錄時，回傳幾天沒備份；不用提醒就回傳 0 */
+const BACKUP_DAYS = 14;
+function backupDue(now = Date.now()) {
+  const recs = [...S.sessions, ...S.runs];
+  if (now < S.backupSnooze || !recs.some((x) => (x.end || x.start) > S.lastBackup)) return 0;
+  const since = S.lastBackup || recs.reduce((a, x) => Math.min(a, x.start), now); // 沒備份過就從第一筆紀錄算起
+  const days = Math.floor((now - since) / 86400000);
+  return days >= BACKUP_DAYS ? days : 0;
 }
 
 function streakWeeks() {
@@ -673,6 +692,10 @@ function vToday() {
   if (S.draft) {
     h += `<div class="banner"><div class="grow"><b>訓練進行中：${esc(S.draft.title)}</b>已完成 ${draftDone(S.draft)} / ${draftTotal(S.draft)} 組</div>
       <button class="btn inline" data-a="go" data-to="workout">繼續</button></div>`;
+  } else if (backupDue()) {
+    h += `<div class="banner" style="align-items:center"><div class="grow"><b>${S.lastBackup ? `已經 ${backupDue()} 天沒有備份` : '還沒有備份過訓練紀錄'}</b>${NATIVE ? '刪除 App' : '清除瀏覽器資料'}或遺失手機，紀錄就會不見。</div>
+      <button class="btn inline" data-a="exportBackup">備份</button>
+      <button class="icon-btn" data-a="snoozeBackup" aria-label="3 天後再提醒">✕</button></div>`;
   }
 
   if (res.type === 'train') {
@@ -684,17 +707,18 @@ function vToday() {
       <button class="btn mt8" data-a="startWorkout" data-day="${d.id}">▶︎ 開始訓練</button></div>`;
     h += weekStrip();
     const live = S.draft?.dayId === d.id; // 這天正在練：改的是進行中的訓練
-    h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">${live ? '訓練中也可以更動' : '點右側可換動作'}</span></div>`;
+    h += `<div class="section-title"><h2>今日動作</h2><span class="small sub">${live ? '訓練中也可以更動' : '可換動作、拖曳排序'}</span></div>`;
     const t = getToday();
-    h += live ? draftList() : `<div class="card p0 list">${d.items.map((it, i) => {
+    h += live ? draftList() : `<div class="card p0 list">${todayItems(d).map((it, i) => {
       const ex = exById(t.swaps[it.id] || it.ex);
       const last = ex ? lastSets(ex) : [];
       const lastText = last.length ? (last.some((r) => r.kg > 0) ? wText(Math.max(...last.map((r) => r.kg)), unitOf(ex.id)) : `${Math.max(...last.map((r) => r.reps))} 下`) : '—';
-      return `<div class="item"><span class="num-dot">${i + 1}</span>
+      return `<div class="item drow" style="padding-right:4px"><span class="num-dot">${i + 1}</span>
         <button class="grow" style="text-align:left" data-a="exSheet" data-id="${ex ? esc(ex.id) : ''}">
           <div class="name">${esc(ex?.name || '（動作已刪除）')} ${t.swaps[it.id] ? '<span class="badge">已換</span>' : ''}</div>
           <div class="meta">${planText(it)} · 上次 ${lastText}</div></button>
-        <button class="icon-btn" data-a="swapSheet" data-item="${it.id}" aria-label="換一個動作">${ICON.swap}</button></div>`;
+        <div class="row" style="gap:0"><button class="icon-btn" data-a="swapSheet" data-item="${it.id}" aria-label="換一個動作">${ICON.swap}</button>
+        ${d.items.length > 1 ? dragHandle('moveToday', i, ex?.name || '動作') : ''}</div></div>`;
     }).join('') || '<div class="empty">這天的菜單沒有動作，請到「菜單」加入。</div>'}</div>`;
   } else if (res.type === 'rest') {
     const t = getToday();
@@ -781,16 +805,16 @@ function draftEx(ex, it) {
 /** 進行中訓練的動作清單，今日頁和訓練畫面共用 */
 function draftList() {
   const exs = S.draft.exercises;
-  return `<div class="card p0 list">${exs.map((e, i) => `<div class="item"><span class="num-dot">${exComplete(e) ? '✓' : i + 1}</span>
+  return `<div class="card p0 list">${exs.map((e, i) => `<div class="item drow" style="padding-right:4px"><span class="num-dot">${exComplete(e) ? '✓' : i + 1}</span>
     <button class="grow" style="text-align:left" data-a="goEx" data-i="${i}"><div class="name">${esc(e.name)}</div><div class="meta">${e.sets.filter((s) => s.done).length} / ${e.sets.length} 組</div></button>
-    ${exComplete(e) ? '' : `<button class="icon-btn" data-a="swapSheet" data-i="${i}" aria-label="把${esc(e.name)}換成別的動作">${ICON.swap}</button>`}
-    ${exs.length > 1 ? `<button class="icon-btn" data-a="removeEx" data-i="${i}" aria-label="移除${esc(e.name)}">${ICON.trash}</button>` : ''}</div>`).join('')}
+    <div class="row" style="gap:0">${exComplete(e) ? '' : `<button class="icon-btn" data-a="swapSheet" data-i="${i}" aria-label="把${esc(e.name)}換成別的動作">${ICON.swap}</button>`}
+    ${exs.length > 1 ? `<button class="icon-btn" data-a="removeEx" data-i="${i}" aria-label="移除${esc(e.name)}">${ICON.trash}</button>${dragHandle('moveEx', i, e.name)}` : ''}</div></div>`).join('')}
     <button class="item accent" style="font-weight:700" data-a="pickerOpen" data-mode="add" data-live="1">＋ 加入動作</button></div>`;
 }
 
 function makeDraft(day, routine) {
   const t = getToday();
-  const exercises = day.items.map((it) => { const ex = exById(t.swaps[it.id] || it.ex); return ex && draftEx(ex, it); }).filter(Boolean);
+  const exercises = todayItems(day).map((it) => { const ex = exById(t.swaps[it.id] || it.ex); return ex && draftEx(ex, it); }).filter(Boolean);
   return { id: uid(), title: day.name, parts: day.parts, routineId: routine?.id, routineName: routine?.name || '', dayId: day.id, unit: unit(), start: Date.now(), exercises, cur: 0, restEnd: null, restTotal: 90 };
 }
 
@@ -940,7 +964,7 @@ function finishWorkout() {
   // 輪替：練完自動換下一天
   const r = S.routines.find((x) => x.id === d.routineId);
   if (r) { const i = r.days.findIndex((x) => x.id === d.dayId); if (i >= 0) r.next = (i + 1) % Math.max(1, r.days.length); }
-  const t = getToday(); t.overrideDayId = null; t.forceTrain = false; t.swaps = {};
+  const t = getToday(); t.overrideDayId = null; t.forceTrain = false; t.swaps = {}; t.order = [];
   S.draft = null;
   S.lastSummary = { id: session.id, prs };
   ui.stampToday = true; // 回到今日頁時，今天的圓點蓋章一次
@@ -1406,7 +1430,7 @@ function vMe() {
     <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
-      <button class="fr" data-a="exportBackup"><span class="grow">備份全部資料（下載檔案）</span></button>
+      <button class="fr" data-a="exportBackup"><span class="grow">備份全部資料（下載檔案）</span><span class="sub">${S.lastBackup ? `上次 ${Fmt.monthDay(new Date(S.lastBackup))}` : '還沒備份過'}</span></button>
       <label class="fr" style="cursor:pointer"><span class="grow">從備份還原</span><input type="file" accept="application/json,.json" data-ch="importBackup" style="display:none"></label>
       ${NATIVE ? '' : `<button class="fr" data-a="installHelp"><span class="grow">如何加到 iPhone 主畫面</span><span class="chev">${ICON.chev}</span></button>`}</div>
     <div class="group-label">關於</div><div class="form-group">
@@ -1509,15 +1533,18 @@ function applyTheme() {
 }
 
 // 分享或下載檔案（iPhone 上會跳出分享選單，可存到「檔案」或傳給自己）
-async function shareFile(name, text, type) {
+/** onDone 只在檔案真的分享或下載後呼叫，中途取消不算 */
+async function shareFile(name, text, type, onDone) {
+  window.nativeShared = onDone; // App 的分享選單完成後由 Bridge.swift 呼叫
   if (NATIVE) { NATIVE.postMessage({ type: 'share', name, text }); return; }
   const blob = new Blob([text], { type });
   try {
     const file = new File([blob], name, { type });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); onDone?.(); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  onDone?.();
 }
 
 function csvText() {
@@ -1553,7 +1580,7 @@ const A = {
     const r = activeRoutine();
     if (r) btns.push({ label: '改練別的部位', run: A.dayPicker });
     if (res.type === 'train') btns.push({ label: '跳過今天', run: () => { Object.assign(t, { skipped: true, overrideDayId: null, forceTrain: false }); save(); render(); } });
-    if (Object.keys(t.swaps).length || t.overrideDayId || t.skipped || t.forceTrain) {
+    if (Object.keys(t.swaps).length || t.order?.length || t.overrideDayId || t.skipped || t.forceTrain) {
       btns.push({ label: '還原今天的調整', danger: true, run: () => { S.today = null; save(); render(); } });
     }
     actionSheet('今日選項', btns);
@@ -1565,7 +1592,7 @@ const A = {
       body: `<div class="card p0 list">${r.days.map((d) => `<button class="item" data-a="pickDay" data-id="${d.id}"><div class="grow"><div class="name">${esc(d.name)}</div><div class="meta">${esc(d.parts)} · ${dayCountLine(d)}</div></div></button>`).join('')}</div>`
     });
   },
-  pickDay(d) { Object.assign(getToday(), { overrideDayId: d.id, skipped: false, forceTrain: true, swaps: {} }); save(); closeSheet(); render(); },
+  pickDay(d) { Object.assign(getToday(), { overrideDayId: d.id, skipped: false, forceTrain: true, swaps: {}, order: [] }); save(); closeSheet(); render(); },
   forceTrain() { Object.assign(getToday(), { skipped: false, forceTrain: true }); save(); render(); },
   autoPlan() { const r = mineRoutine(); applyProgram(r, S.settings.days); activateOnly(r); save(); render(); toast('已照內建菜單排好我的課表'); },
   exSheet(d) {
@@ -1610,6 +1637,10 @@ const A = {
     }
     save(); closeSheet(); render();
   },
+  moveToday(d) {
+    const res = resolveToday(); if (res.type !== 'train') return;
+    getToday().order = moved(todayItems(res.day).map((it) => it.id), d.from, d.to); save(); render();
+  },
   startWorkout(d) {
     unlockAudio();
     const res = resolveToday();
@@ -1628,6 +1659,13 @@ const A = {
     });
   },
   goEx(d) { closeSheet(); document.activeElement?.blur?.(); S.draft.cur = +d.i; save(); render(); go('workout'); },
+  moveEx(d) {
+    const dr = S.draft; const cur = dr.exercises[dr.cur];
+    dr.exercises = moved(dr.exercises, d.from, d.to);
+    dr.cur = Math.max(0, dr.exercises.indexOf(cur)); // 停留在原本正在做的動作
+    save(); render();
+    if ($('#sheet-root .sheet')) A.exerciseList();
+  },
   removeEx(d) {
     const dr = S.draft; const i = +d.i; const ex = dr.exercises[i]; const n = ex.sets.filter((s) => s.done).length;
     actionSheet(`從這次訓練移除「${ex.name}」？${n ? `已完成的 ${n} 組也會一起刪除。` : '課表不會改變。'}`, [{
@@ -1947,8 +1985,11 @@ const A = {
   },
   exportBackup() {
     const d = new Date(); const p = (n) => String(n).padStart(2, '0');
-    shareFile(`今天練什麼-備份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, JSON.stringify({ app: 'todayWorkout', exported: d.toISOString(), data: S }), 'application/json');
+    shareFile(`今天練什麼-備份-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.json`, JSON.stringify({ app: 'todayWorkout', exported: d.toISOString(), data: S }), 'application/json', () => {
+      S.lastBackup = d.getTime(); S.backupSnooze = 0; save(); render(); toast('已備份全部資料');
+    });
   },
+  snoozeBackup() { S.backupSnooze = Date.now() + 3 * 86400000; save(); render(); toast('3 天後再提醒'); },
   installHelp() {
     openSheet({
       title: '加到 iPhone 主畫面', right: `<button class="navbtn bold" data-a="closeSheet">好</button>`,
@@ -2011,6 +2052,7 @@ const CH = {
         actionSheet(`還原備份？目前手機上的資料會被取代（備份內有 ${data.sessions.length} 筆訓練紀錄、${data.runs?.length || 0} 筆跑步紀錄）。`, [{
           label: '還原', danger: true, run: () => {
             const dd = defaults(); S = migrate({ ...dd, v: data.v || 1, ...data, settings: { ...dd.settings, ...data.settings } });
+            S.lastBackup = Date.parse(obj.exported) || S.lastBackup; // 這份檔案本身就是備份
             save(); applyTheme(); go('today'); render(); toast('已還原備份');
           }
         }]);
