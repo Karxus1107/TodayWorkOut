@@ -1,7 +1,9 @@
+import RestShared
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
+import WidgetKit
 
 /// 載入打包在 App 裡的 web/，並替 app.js 做網頁做不到的事（見 app.js 的 NATIVE）。
 final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKURLSchemeHandler {
@@ -61,6 +63,7 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
         switch body["type"] as? String {
         case "sync":
             if let state = body["state"] as? String { writeBackup(state) }
+            if let days = body["widget"] as? String { updateWidget(days) }
             UIApplication.shared.isIdleTimerDisabled = body["awake"] as? Bool ?? false
             webView?.window?.overrideUserInterfaceStyle =
                 switch body["theme"] as? String { case "dark": .dark; case "light": .light; default: .unspecified }
@@ -84,6 +87,15 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try Data(state.utf8).write(to: backup, options: .atomic)
         } catch { print("備份失敗：\(error)") }
+    }
+
+    /// 每次儲存都會呼叫，內容真的變了才重新整理小工具
+    private func updateWidget(_ days: String) {
+        guard let file = TodayMenu.file, (try? String(contentsOf: file, encoding: .utf8)) != days else { return }
+        do {
+            try Data(days.utf8).write(to: file, options: .atomic)
+            WidgetCenter.shared.reloadTimelines(ofKind: TodayMenu.widgetKind)
+        } catch { print("小工具更新失敗：\(error)") }
     }
 
     /// 鎖屏或切到別的 App 時網頁計時會停，所以休息結束改由系統通知。

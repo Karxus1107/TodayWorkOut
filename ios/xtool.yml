@@ -10,3 +10,4 @@ resources:
 extensions:
   - product: RestWidget
     infoPath: RestWidget-Info.plist
+    entitlementsPath: RestWidget.entitlements

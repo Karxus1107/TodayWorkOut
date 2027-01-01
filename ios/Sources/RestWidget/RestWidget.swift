@@ -10,7 +10,10 @@ private let secondary = Color(red: 0xA3 / 255, green: 0xA9 / 255, blue: 0xB4 / 2
 
 @main
 struct RestWidgets: WidgetBundle {
-    var body: some Widget { RestLiveActivity() }
+    var body: some Widget {
+        RestLiveActivity()
+        TodayWidget()
+    }
 }
 
 // 倒數由系統更新，App 在背景被暫停也會繼續走；時間到之後 isStale 變成 true，圓圈改成打勾。
