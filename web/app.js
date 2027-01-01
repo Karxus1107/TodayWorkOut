@@ -92,6 +92,7 @@ function defaults() {
     today: null,      // 只對今天有效的調整
     draft: null,      // 進行中的訓練（關掉 App 也會保留）
     healthAnchor: '', // Apple 健康的體重讀到哪裡，只有 App 會用
+    healthSkip: [], // 刪掉的 Apple 健康跑步，不要再帶入
     lastBackup: 0,    // 上次成功匯出備份的時間
     backupSnooze: 0,  // 在這個時間之前不再提醒備份
     lastSummary: null
@@ -571,7 +572,7 @@ function paceText(sec, km) {
 const runMeta = (r) => [Fmt.clock(r.sec), r.km > 0 && kmText(r.km), r.incline > 0 && `坡度 ${r.incline}%`].filter(Boolean).join(' · ');
 const runRow = (r, showDate) => `<button class="item" data-a="runSheet" data-id="${esc(r.id)}"><span class="ex-icon">${ICON.run}</span>
   <div class="grow"><div class="name">${showDate ? `${Fmt.short(new Date(r.start))} ` : ''}${RUN_TYPES[r.type] || '跑步'}</div><div class="meta">${runMeta(r)}</div>
-  ${r.km > 0 ? `<div class="meta">${paceText(r.sec, r.km)}</div>` : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`;
+  ${r.km > 0 ? `<div class="meta">${paceText(r.sec, r.km)}</div>` : ''}${r.hk ? '<div class="meta">來自 Apple 健康</div>' : ''}${r.note ? `<div class="meta">備註：${esc(r.note)}</div>` : ''}</div><span class="chev">${ICON.chev}</span></button>`;
 /** 本週（週一起算）的跑步目標進度；runGoal 為 0 代表沒設目標 */
 function runGoalCard() {
   const goal = S.settings.runGoal;
@@ -623,7 +624,7 @@ const health = (op, data) => { if (NATIVE && S.settings.health) NATIVE.postMessa
 const healthSession = (s) => health('save', { id: s.id, kind: 'strength', name: s.title, start: s.start, end: s.end });
 /** 跑步存的是記錄當下的時間，所以往回推跑了多久 */
 const healthRun = (r) => health('save', { id: r.id, kind: 'run', name: RUN_TYPES[r.type] || '跑步', start: r.start - r.sec * 1000, end: r.start, km: r.km, indoor: r.type === 'treadmill' });
-const healthWeights = () => health('weights', { anchor: S.healthAnchor });
+const healthSync = () => health('sync', { anchor: S.healthAnchor });
 /** 把「健康」的體重併進身體數據：一天一筆、取當天最後一次；自己填的體重不覆蓋 */
 function mergeWeights(list) {
   const days = new Set();
@@ -636,14 +637,32 @@ function mergeWeights(list) {
   S.body.sort((a, b) => b.start - a.start);
   return days.size;
 }
-window.nativeHealth = ({ error, anchor, canWrite, weights }) => {
+/** 把「健康」裡其他來源的跑步（例如跑步機感應）加進跑步紀錄，回傳新增幾筆 */
+function mergeRuns(list) {
+  let n = 0;
+  for (const { id, end, sec, km, indoor } of list) {
+    if (!(sec > 0 && sec < 86400) || S.healthSkip.includes(id) || S.runs.some((r) => r.hk === id)) continue;
+    // 同一次跑步可能有兩個 App 都寫進「健康」，時間重疊就只留一筆
+    if (S.runs.some((r) => r.hk && r.start > end - sec * 1000 && r.start - r.sec * 1000 < end)) { S.healthSkip.push(id); continue; }
+    const dist = km > 0 && km <= 300 ? Math.round(km * 100) / 100 : 0;
+    // 已經手動記過：同一天、時間和距離差不到一成，就當成同一次，保留手動那筆
+    const near = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.1;
+    const own = S.runs.find((r) => !r.hk && sameDay(r.start, end) && near(r.sec, sec) && (!r.km || !dist || near(r.km, dist)));
+    if (own) { own.hk = id; own.km ||= dist; continue; }
+    S.runs.push({ id: uid(), type: indoor ? 'treadmill' : 'outdoor', start: end, sec, km: dist, incline: 0, note: '', hk: id }); n++;
+  }
+  S.runs.sort((a, b) => b.start - a.start);
+  return n;
+}
+window.nativeHealth = ({ error, anchor, canWrite, weights, runs }) => {
   const asked = ui.healthAsked; ui.healthAsked = false;
   const how = '請到「設定 → 隱私權與安全性 → 健康」允許';
   if (error) { toast(error === 'denied' ? `沒有寫入 Apple 健康，${how}` : 'Apple 健康同步失敗'); return; }
-  const n = mergeWeights(weights); S.healthAnchor = anchor; save();
-  if (n && ['history', 'body'].includes(route().name)) render(); // 其他畫面不重畫，避免打斷輸入
+  const days = mergeWeights(weights); const ran = mergeRuns(runs); S.healthAnchor = anchor; save();
+  const got = [ran && `${ran} 筆跑步`, days && `${days} 天的體重`].filter(Boolean).join('、');
+  if (got && ['today', 'history', 'runs', 'body'].includes(route().name)) render(); // 其他畫面不重畫，避免打斷輸入
   if (asked && !canWrite) toast(`還不能寫入訓練，${how}`);
-  else if (asked || n) toast(n ? `已從 Apple 健康帶入 ${n} 天的體重` : '已連接 Apple 健康');
+  else if (asked || got) toast(got ? `已從 Apple 健康帶入 ${got}` : '已連接 Apple 健康');
 };
 
 // ============================================================
@@ -1502,7 +1521,7 @@ function vMe() {
       <button class="fr" data-a="runGoalSheet"><span class="grow">每週跑步目標</span><span class="sub">${st.runGoal ? `${st.runGoal} 次` : '未設定'}</span><span class="chev">${ICON.chev}</span></button>
       ${sw('sound', '休息結束時嗶聲提醒')}${sw('autoProgress', '自動建議加重')}</div>
     ${NATIVE ? `<div class="group-label">Apple 健康</div><div class="form-group">${sw('health', '和「健康」App 同步')}</div>
-    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重。</div>` : ''}
+    <div class="group-foot">打開之後，新完成的重訓和跑步會寫進「健康」，也會帶入那裡近一年的體重，以及跑步機感應或 Apple Watch 記錄的跑步。</div>` : ''}
     <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
@@ -1872,13 +1891,13 @@ const A = {
     if (!(v.incline >= 0 && v.incline <= 40)) { toast('坡度請填 0–40 的數字'); $('#run-form').elements.incline.focus(); return; }
     const old = S.runs.find((x) => x.id === id); const start = startFrom(v.date, old);
     if (!start) { toast('請選今天或以前的日期'); return; }
-    const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note };
+    const run = { id: old?.id || uid(), type, start, sec: v.sec, km: v.km, incline: v.incline, note: v.note, hk: old?.hk };
     S.runs = [run, ...S.runs.filter((x) => x !== old)].sort((a, b) => b.start - a.start);
-    healthRun(run);
+    if (!run.hk) healthRun(run); // 「健康」裡已經有原本那筆，再寫會重複
     save(); closeSheet(); render(); toast(old ? '已更新跑步紀錄' : `已記錄跑步 ${Fmt.clock(run.sec)}`);
   },
   deleteRun(d) {
-    actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { S.runs = S.runs.filter((x) => x.id !== d.id); health('delete', { id: d.id }); save(); render(); } }]);
+    actionSheet('刪除這筆跑步紀錄？刪除後無法復原。', [{ label: '刪除', danger: true, run: () => { const hk = S.runs.find((x) => x.id === d.id)?.hk; if (hk) S.healthSkip.push(hk); S.runs = S.runs.filter((x) => x.id !== d.id); health('delete', { id: d.id }); save(); render(); } }]);
   },
 
   // 身體數據
@@ -2164,7 +2183,7 @@ const IN = {
   pickerSearch(v) { ui.picker.q = v; $('#picker-list').innerHTML = pickerHTML(); }
 };
 const CH = {
-  setting(el, d) { S.settings[d.k] = el.checked; save(); if (d.k === 'sound' && el.checked) { unlockAudio(); beep(); } if (d.k === 'health' && el.checked) { ui.healthAsked = true; healthWeights(); } },
+  setting(el, d) { S.settings[d.k] = el.checked; save(); if (d.k === 'sound' && el.checked) { unlockAudio(); beep(); } if (d.k === 'health' && el.checked) { ui.healthAsked = true; healthSync(); } },
   chartEx(el) { ui.chartEx = el.value; render(); },
   importBackup(el) {
     const file = el.files?.[0]; if (!file) return;
@@ -2256,7 +2275,7 @@ document.addEventListener('focusin', (e) => { if (e.target.matches('.set-row inp
 window.addEventListener('hashchange', () => { closeSheet(); render(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    healthWeights();
+    healthSync();
     if (S.draft && route().name === 'workout') keepAwake(true);
     if (S.today && S.today.dayKey !== dayKey() && route().name === 'today') render(); // 過了午夜
   }
@@ -2271,7 +2290,7 @@ if (!S) { S = defaults(); seed(); save(); }
 applyTheme();
 render();
 syncNative();
-healthWeights();
+healthSync();
 if (S.draft && route().name === 'workout') keepAwake(true);
 
 // 請瀏覽器不要自動清掉資料
