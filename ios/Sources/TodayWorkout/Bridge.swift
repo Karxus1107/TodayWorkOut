@@ -18,6 +18,9 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
     private lazy var health = Health { [weak self] json in
         self?.webView?.evaluateJavaScript("window.nativeHealth?.(\(json))")
     }
+    private lazy var autoBackup = AutoBackup { [weak self] json in
+        self?.webView?.evaluateJavaScript("window.nativeAutoBackup?.(\(json))")
+    }
     private var restEnd = -1.0 // -1：啟動後第一次同步一定要處理
 
     func makeWebView() -> WKWebView {
@@ -62,7 +65,10 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
         guard let body = message.body as? [String: Any] else { return }
         switch body["type"] as? String {
         case "sync":
-            if let state = body["state"] as? String { writeBackup(state) }
+            if let state = body["state"] as? String {
+                writeBackup(state)
+                autoBackup.update(state: state, hasRecords: body["hasRecords"] as? Bool ?? false)
+            }
             if let days = body["widget"] as? String { updateWidget(days) }
             UIApplication.shared.isIdleTimerDisabled = body["awake"] as? Bool ?? false
             webView?.window?.overrideUserInterfaceStyle =
@@ -73,6 +79,8 @@ final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUR
                           total: body["restTotal"] as? Double ?? 0, next: body["next"] as? String ?? "")
         case "health":
             health.handle(body)
+        case "autoBackup":
+            autoBackup.handle(body["op"] as? String ?? "", from: webView?.window?.rootViewController)
         case "haptic":
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case "share":
