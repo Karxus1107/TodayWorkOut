@@ -6,7 +6,7 @@
 3. 肩推 Shoulder Press｜3 × 8–10
 4. 側平舉 Lateral Raises｜4 × 12–20
 5. 繩索夾胸 Cable Flys｜2 × 12–15
-6. 繩索三頭下壓 Triceps Rope Push-Down｜3 × 10–15
+6. 靠背三頭下壓 Back-Supported Triceps Push-Down｜3 × 10–15
 7. 過頭三頭伸展 Overhead Triceps Extension｜2 × 10–15
 
 ## Day 2｜拉日 Pull（背・二頭）

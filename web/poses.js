@@ -202,7 +202,16 @@ export const POSES = {
   },
 
   // 手臂
-  triceps_pushdown: PUSHDOWN,
+  // 背靠立柱，纜線從頭頂前方下來
+  triceps_pushdown: {
+    props: '<path class="prop" d="M98 130V8H122"/>', w: 'grip', cable: [122, 8],
+    a: { at: [116, 126], th: 78, sh: 84, ua: 78, fa: -48 }, b: { fa: 62 }
+  },
+  // 正面：左右纜線在胸前交叉
+  cross_cable_pushdown: {
+    front: true, props: '<path class="prop" d="M160 130V16M40 130V16"/>', w: 'grip', cable: [40, 18],
+    a: { ...FRONT, th: 86, ua: 84, fa: -80, fs: 0.6 }, b: { fa: 62, fs: 1 }
+  },
   cable_triceps_ext: PUSHDOWN,
   straight_bar_pushdown: PUSHDOWN,
   single_arm_pushdown: { ...PUSHDOWN, a: { ...PUSHDOWN.a, ua2: -15, fa2: -10 } },

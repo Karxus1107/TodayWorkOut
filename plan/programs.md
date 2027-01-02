@@ -15,7 +15,7 @@
 5. 肩推 Shoulder Press｜2 × 8–10｜休息 90 秒
 6. 側平舉 Lateral Raises｜3 × 12–20｜休息 60 秒
 7. 上斜啞鈴彎舉 Incline Dumbbell Curl｜2 × 10–12｜休息 60 秒
-8. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+8. 靠背三頭下壓 Back-Supported Triceps Push-Down｜2 × 10–15｜休息 60 秒
 
 ### Day 2｜全身 B（全身）
 1. 上斜啞鈴臥推 Incline Dumbbell Press｜3 × 8–10｜休息 120 秒
@@ -58,7 +58,7 @@
 4. 臀推 Hip Thrust｜3 × 8–12｜休息 90 秒
 5. 側平舉 Lateral Raises｜3 × 12–20｜休息 60 秒
 6. 上斜啞鈴彎舉 Incline Dumbbell Curl｜2 × 10–12｜休息 60 秒
-7. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+7. 靠背三頭下壓 Back-Supported Triceps Push-Down｜2 × 10–15｜休息 60 秒
 8. 繩索捲腹 Cable Crunch｜2 × 10–15｜休息 60 秒
 
 ## 一週 4 練
@@ -71,7 +71,7 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+6. 靠背三頭下壓 Back-Supported Triceps Push-Down｜2 × 10–15｜休息 60 秒
 7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
@@ -113,7 +113,7 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+6. 靠背三頭下壓 Back-Supported Triceps Push-Down｜2 × 10–15｜休息 60 秒
 7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
@@ -163,7 +163,7 @@
 3. 肩推 Shoulder Press｜3 × 8–10｜休息 90 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
 5. 繩索夾胸 Cable Fly｜2 × 12–15｜休息 60 秒
-6. 繩索三頭下壓 Triceps Rope Push-Down｜2 × 10–15｜休息 60 秒
+6. 靠背三頭下壓 Back-Supported Triceps Push-Down｜2 × 10–15｜休息 60 秒
 7. 過頭三頭伸展 Overhead Triceps Extension｜3 × 10–15｜休息 60 秒
 
 ### Day 2｜拉日 Pull（背・二頭・腹）
@@ -190,7 +190,7 @@
 2. 啞鈴肩推 Dumbbell Shoulder Press｜3 × 8–12｜休息 90 秒
 3. 繩索夾胸 Cable Fly｜3 × 12–15｜休息 60 秒
 4. 側平舉 Lateral Raises｜4 × 12–20｜休息 60 秒
-5. 繩索三頭伸展 Cable Triceps Extension｜3 × 10–15｜休息 60 秒
+5. 交叉繩索三頭下壓 Cross-Cable Triceps Push-Down｜3 × 10–15｜休息 60 秒
 6. 過頭三頭伸展 Overhead Triceps Extension｜2 × 10–15｜休息 60 秒
 
 ### Day 5｜拉日 B Pull（背・後三角・二頭・腹）

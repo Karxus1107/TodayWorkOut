@@ -144,7 +144,11 @@ const sortIndex = (e) => EQUIPS.indexOf(e.equipment) * 1e6 + PARTS.indexOf(e.par
 const isFav = (id) => S.favs.includes(id);
 /** 挑動作時收藏的排最前面，其餘順序不變 */
 const favFirst = (list) => [...list.filter((e) => isFav(e.id)), ...list.filter((e) => !isFav(e.id))];
-const pickName = (e) => `${esc(e.name)}${isFav(e.id) ? ` <span class="fav" role="img" aria-label="已收藏">${ICON.starFill}</span>` : ''}`;
+/** 三頭固定用這四個動作練，其餘的內建三頭動作標成備用 */
+const MAIN_TRI = new Set(['triceps_pushdown', 'overhead_triceps_ext', 'single_arm_pushdown', 'cross_cable_pushdown']);
+const isBackup = (e) => e.part === '三頭' && !e.custom && !MAIN_TRI.has(e.key);
+const backupTag = (e) => (isBackup(e) ? ' <span class="badge">備用</span>' : '');
+const pickName = (e) => `${esc(e.name)}${backupTag(e)}${isFav(e.id) ? ` <span class="fav" role="img" aria-label="已收藏">${ICON.starFill}</span>` : ''}`;
 const tagLine = (e) => `${e.equipment}・${e.part}${e.secondary ? '、' + e.secondary : ''}`;
 const partsLine = (e) => (e.secondary ? `${e.part}・${e.secondary}` : e.part);
 function exIcon(e) {
@@ -1430,7 +1434,7 @@ function rowAction(e) {
   return `<button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${id}" aria-label="${isFav(e.id) ? '取消收藏' : '收藏'}">${isFav(e.id) ? ICON.starFill : ICON.star}</button>`;
 }
 const exRow = (e) => `<div class="item"><span class="ex-icon">${exIcon(e)}</span>
-  <button class="grow" style="text-align:left" data-a="go" data-to="ex/${encodeURIComponent(e.id)}"><div class="name">${esc(e.name)}</div><div class="meta">${esc(e.en ? e.en + ' · ' : '')}${esc(tagLine(e))}</div></button>
+  <button class="grow" style="text-align:left" data-a="go" data-to="ex/${encodeURIComponent(e.id)}"><div class="name">${esc(e.name)}${backupTag(e)}</div><div class="meta">${esc(e.en ? e.en + ' · ' : '')}${esc(tagLine(e))}</div></button>
   ${rowAction(e)}</div>`;
 
 function vLibrary() {
@@ -1515,15 +1519,27 @@ const VIDEOS = {
     [16, '', 'muscles']
   ],
   triceps_pushdown: [
-    [5.2, 'bad', '✗ 手肘往前跑'], [7.2, 'good', '✓ 手肘貼緊身體兩側不動'],
-    [8.8, 'bad', '✗ 身體前趴，用體重壓'], [10.8, 'good', '✓ 身體站直，只有前臂在動'],
-    [12.4, 'bad', '✗ 沒有壓到底'], [14.4, 'good', '✓ 壓到手臂伸直，把繩子分開'],
+    [5.2, 'bad', '✗ 背離開立柱，用體重壓'], [7.2, 'good', '✓ 背和臀部靠穩立柱'],
+    [8.8, 'bad', '✗ 上臂跟著繩子往上跑'], [10.8, 'good', '✓ 上臂貼在身側，只有前臂在動'],
+    [12.4, 'bad', '✗ 回程太短'], [14.4, 'good', '✓ 前臂往上回到最高，三頭拉長'],
+    [16, '', 'muscles']
+  ],
+  cross_cable_pushdown: [
+    [5.2, 'bad', '✗ 手肘往外抬高'], [7.2, 'good', '✓ 上臂貼近身側固定'],
+    [8.8, 'bad', '✗ 手往身體中間壓'], [10.8, 'good', '✓ 往兩側伸直，和纜線成一直線'],
+    [12.4, 'bad', '✗ 聳肩'], [14.4, 'good', '✓ 肩膀放鬆往下沉'],
+    [16, '', 'muscles']
+  ],
+  single_arm_pushdown: [
+    [5.2, 'bad', '✗ 手肘往前跑'], [7.2, 'good', '✓ 上臂貼緊身側不動'],
+    [8.8, 'bad', '✗ 身體轉動借力'], [10.8, 'good', '✓ 另一手扶穩，身體不轉'],
+    [12.4, 'bad', '✗ 沒有壓到底'], [14.4, 'good', '✓ 往口袋方向壓到手臂伸直'],
     [16, '', 'muscles']
   ],
   overhead_triceps_ext: [
-    [5.2, 'bad', '✗ 手肘往下掉'], [7.2, 'good', '✓ 上臂固定在耳朵旁'],
-    [8.8, 'bad', '✗ 手肘夾太緊'], [10.8, 'good', '✓ 手肘自然打開，約與肩同寬'],
-    [12.4, 'bad', '✗ 腰部拱起'], [14.4, 'good', '✓ 肚子收緊，身體微微前傾'],
+    [5.2, 'bad', '✗ 上臂往下掉'], [7.2, 'good', '✓ 肩膀穩定，上臂固定在耳朵旁'],
+    [8.8, 'bad', '✗ 手肘往外打開'], [10.8, 'good', '✓ 手肘朝前，約與肩同寬'],
+    [12.4, 'bad', '✗ 手只彎到頭頂'], [14.4, 'good', '✓ 手往後放到底，三頭拉長'],
     [16, '', 'muscles']
   ],
   machine_lateral_raise: [
@@ -1585,7 +1601,7 @@ function exDetailBody(e) {
   return `${VIDEOS[e.id] ? `<video-demo data-id="${esc(e.id)}"></video-demo>` : poseHero(e)}
     <h1 class="h-xl">${esc(e.name)}</h1>${e.en ? `<div class="sub">${esc(e.en)}</div>` : ''}
     <div class="chips mt12"><span class="badge">${esc(e.part)}</span><span class="badge">${esc(e.equipment)}</span>
-      ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}</div>
+      ${e.secondary ? `<span class="badge">${esc(e.secondary)}</span>` : ''}${e.custom ? '<span class="badge">自訂</span>' : ''}${backupTag(e)}</div>
     ${best ? `<div class="card row mt16"><span class="grow sub">個人最佳</span><b class="h-s">${setText(best)}</b></div>` : ''}
     ${e.steps?.length ? `<h2 class="h-s mt16">動作步驟</h2><ul class="ol">${e.steps.map((s, i) => `<li><b>${i + 1}</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}
     ${e.mistakes?.length ? `<h2 class="h-s mt16">常見錯誤</h2><ul class="ol">${e.mistakes.map((s) => `<li><b>•</b><span>${esc(s)}</span></li>`).join('')}</ul>` : ''}`;
