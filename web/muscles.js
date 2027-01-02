@@ -9,7 +9,7 @@ export const REGIONS = {
 };
 
 // ---------- 動作練到哪些肌群 ----------
-// 動作庫的「次要」欄位，胸、背寫的是協同肌群，腿和手臂寫的是真正主練的部位，所以依部位判斷哪些算主要。
+// 動作庫的「次要」欄位，胸、背寫的是協同肌群，腿寫的是真正主練的部位，所以依部位判斷哪些算主要。
 const WORDS = [
   [/前三角/, 'front'], [/中三角|側三角/, 'side'], [/後三角/, 'rear'], [/三角肌/, 'front'], [/三頭/, 'triceps'], [/二頭/, 'biceps'], [/肱橈|前臂/, 'forearm'],
   [/背闊/, 'lats'], [/下背/, 'lower'], [/中背|上背|背/, 'mid'], [/斜方/, 'traps'], [/股四頭|大腿/, 'quads'], [/腿後/, 'hams'], [/臀/, 'glutes'], [/小腿/, 'calves'],
@@ -17,19 +17,19 @@ const WORDS = [
 ];
 const PART = { // [這個部位自己的肌群, 沒寫細項時的預設]
   胸: [['chest'], ['chest']], 背: [['lats', 'mid', 'lower', 'traps'], ['lats', 'mid']], 肩: [['front', 'side', 'rear'], ['front']],
-  腿: [['quads', 'hams', 'glutes', 'calves'], ['quads']], 手臂: [['biceps', 'triceps', 'forearm'], ['biceps']], 核心: [['abs', 'obliques'], ['abs']]
+  腿: [['quads', 'hams', 'glutes', 'calves'], ['quads']], 二頭: [['biceps'], ['biceps']], 三頭: [['triceps'], ['triceps']], 核心: [['abs', 'obliques'], ['abs']]
 };
 // 光看欄位會判斷錯的動作
-const MAIN_FIX = { deadlift: ['lower'], upright_row: ['side'] };
+const MAIN_FIX = { deadlift: ['lower'], upright_row: ['side'], wrist_curl: ['forearm'] };
 
 /** 回傳 { main: [...], sub: [...] }；e 是動作庫或自訂動作 */
 export function musclesOf(e) {
   const [own, base] = PART[e.part] || PART.核心;
   const named = [...new Set((e.secondary || '').split(/[・、,，/\s]+/).map((w) => WORDS.find(([re]) => re.test(w))?.[1]).filter(Boolean))];
   let main = named.filter((k) => own.includes(k));
-  if (e.part === '腿' || e.part === '手臂') main = main.slice(0, 1); // 第一個是主練，後面是順便練到
+  if (e.part === '腿') main = main.slice(0, 1); // 第一個是主練，後面是順便練到
   if (e.part === '背' && main.includes('mid')) main = ['mid', 'lats']; // 划船也練背闊肌
-  if (!main.length) main = e.part === '手臂' && e.name.includes('三頭') ? ['triceps'] : base;
+  if (!main.length) main = base;
   main = MAIN_FIX[e.key] || main;
   return { main, sub: named.filter((k) => !main.includes(k)) };
 }
