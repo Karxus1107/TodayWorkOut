@@ -149,6 +149,12 @@ const MAIN_TRI = new Set(['triceps_pushdown', 'overhead_triceps_ext', 'single_ar
 const isBackup = (e) => e.part === '三頭' && !e.custom && !MAIN_TRI.has(e.key);
 const backupTag = (e) => (isBackup(e) ? ' <span class="badge">備用</span>' : '');
 const pickName = (e) => `${esc(e.name)}${backupTag(e)}${isFav(e.id) ? ` <span class="fav" role="img" aria-label="已收藏">${ICON.starFill}</span>` : ''}`;
+/** 二頭再分細部位；選了二頭才多出這幾個篩選 */
+const SUBS = { 二頭: ['長頭', '短頭', '肱肌'] };
+const partFilters = (f) => PARTS.flatMap((p) => [p, ...(f.split('・')[0] === p ? SUBS[p] || [] : []).map((x) => `${p}・${x}`)]);
+const inPart = (e, f) => { const [p, sub] = f.split('・'); return e.part === p && (!sub || (e.secondary || '').includes(sub)); };
+/** 剛選了有細部位的部位時，把它捲到左邊，細部位才看得到 */
+const showSubs = (a, f) => { const b = SUBS[f] && document.querySelector(`[data-a="${a}"][data-v="${f}"]`); if (b) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - 16; };
 const tagLine = (e) => `${e.equipment}・${e.part}${e.secondary ? '、' + e.secondary : ''}`;
 const partsLine = (e) => (e.secondary ? `${e.part}・${e.secondary}` : e.part);
 function exIcon(e) {
@@ -1394,7 +1400,7 @@ function pickerHTML() {
   const q = p.q.trim().toLowerCase();
   const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b))
     .filter((e) => !(p.live && S.draft.exercises.some((x) => x.exId === e.id)))
-    .filter((e) => (!p.part || e.part === p.part) && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
+    .filter((e) => (!p.part || inPart(e, p.part)) && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
   return favFirst(list).map((e) => {
     const on = p.sel.includes(e.id);
     return `<button class="item" data-a="pickerTap" data-id="${esc(e.id)}"><span class="ex-icon">${exIcon(e)}</span>
@@ -1402,6 +1408,8 @@ function pickerHTML() {
       ${p.mode === 'add' ? `<span class="check" style="${on ? 'background:var(--accent);color:var(--on-accent);border-color:transparent' : ''}">${on ? ICON.check : ''}</span>` : ''}</button>`;
   }).join('') || '<div class="empty">找不到符合的動作</div>';
 }
+const pickerChips = () => ['全部', ...partFilters(ui.picker.part || '')].map((x) =>
+  `<button class="chip" data-a="pickerPart" data-v="${x}" aria-pressed="${(ui.picker.part || '全部') === x}">${x}</button>`).join('');
 function openPicker() {
   const p = ui.picker;
   openSheet({
@@ -1409,8 +1417,7 @@ function openPicker() {
     left: `<button class="navbtn" data-a="closeSheet">取消</button>`,
     right: p.mode === 'add' ? `<button class="navbtn bold" data-a="pickerDone" id="picker-done">加入（${p.sel.length}）</button>` : '',
     body: `<input class="input search" type="search" placeholder="搜尋動作（中文或英文）" value="${esc(p.q)}" data-in="pickerSearch">
-      <div class="chips scroll" style="margin:0 -16px 8px;padding:2px 16px 6px">${['全部', ...PARTS].map((x) =>
-        `<button class="chip" data-a="pickerPart" data-v="${x}" aria-pressed="${(p.part || '全部') === x}">${x}</button>`).join('')}</div>
+      <div class="chips scroll" id="picker-parts" style="margin:0 -16px 8px;padding:2px 16px 6px">${pickerChips()}</div>
       <div class="card p0 list" id="picker-list">${pickerHTML()}</div>`
   });
 }
@@ -1421,7 +1428,7 @@ function openPicker() {
 function libList() {
   const f = ui.libFilter; const q = ui.libSearch.trim().toLowerCase();
   const list = (f === '已刪除' ? BUILTINS.filter((e) => isHidden(e.id)) : allExercises()).sort((a, b) => sortIndex(a) - sortIndex(b)).filter((e) =>
-    (f === '全部' || f === '已刪除' || (f === '收藏' && isFav(e.id)) || (f === '自訂' && e.custom) || e.part === f)
+    (f === '全部' || f === '已刪除' || (f === '收藏' && isFav(e.id)) || (f === '自訂' && e.custom) || inPart(e, f))
     && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
   return `<div class="small sub" style="margin:0 4px 8px">${esc(f)} · 顯示 ${list.length} 個動作</div>
     <div class="card p0 list">${list.map(exRow).join('') || '<div class="empty">沒有符合的動作</div>'}</div>`;
@@ -1438,7 +1445,7 @@ const exRow = (e) => `<div class="item"><span class="ex-icon">${exIcon(e)}</span
   ${rowAction(e)}</div>`;
 
 function vLibrary() {
-  const filters = ['全部', '收藏', ...PARTS, '自訂', ...(S.settings.admin ? ['已刪除'] : [])];
+  const filters = ['全部', '收藏', ...partFilters(ui.libFilter), '自訂', ...(S.settings.admin ? ['已刪除'] : [])];
   if (!filters.includes(ui.libFilter)) ui.libFilter = '全部';
   return topbar({ left: backBtn('plans', '菜單'), title: '動作庫', right: `<button class="navbtn" data-a="go" data-to="custom-new">＋ 自訂</button>` }) +
     `<input class="input search" type="search" placeholder="搜尋動作（中文或英文）" value="${esc(ui.libSearch)}" data-in="libSearch">
@@ -1534,6 +1541,48 @@ const VIDEOS = {
     [5.2, 'bad', '✗ 手肘往前跑'], [7.2, 'good', '✓ 上臂貼緊身側不動'],
     [8.8, 'bad', '✗ 身體轉動借力'], [10.8, 'good', '✓ 另一手扶穩，身體不轉'],
     [12.4, 'bad', '✗ 沒有壓到底'], [14.4, 'good', '✓ 往口袋方向壓到手臂伸直'],
+    [16, '', 'muscles']
+  ],
+  incline_db_curl: [
+    [5.2, 'bad', '✗ 手肘往前帶'], [7.2, 'good', '✓ 上臂垂直垂下不動'],
+    [8.8, 'bad', '✗ 椅背太直'], [10.8, 'good', '✓ 椅背調到 45–60 度'],
+    [12.4, 'bad', '✗ 只放到一半'], [14.4, 'good', '✓ 放到手臂伸直，二頭拉長'],
+    [16, '', 'muscles']
+  ],
+  cable_curl: [
+    [5.2, 'bad', '✗ 手肘往前抬'], [7.2, 'good', '✓ 手肘貼在身側不動'],
+    [8.8, 'bad', '✗ 身體後仰'], [10.8, 'good', '✓ 身體站直，肚子收緊'],
+    [12.4, 'bad', '✗ 握太寬'], [14.4, 'good', '✓ 窄握，比肩膀窄一點'],
+    [16, '', 'muscles']
+  ],
+  bayesian_curl: [
+    [5.2, 'bad', '✗ 手肘往前跑'], [7.2, 'good', '✓ 上臂留在身體後面'],
+    [8.8, 'bad', '✗ 身體前彎借力'], [10.8, 'good', '✓ 挺胸站穩'],
+    [12.4, 'bad', '✗ 只放到一半'], [14.4, 'good', '✓ 放到手臂伸直，二頭拉長'],
+    [16, '', 'muscles']
+  ],
+  incline_pad_curl: [
+    [5.2, 'bad', '✗ 上臂離開椅背'], [7.2, 'good', '✓ 上臂整段貼住椅背'],
+    [8.8, 'bad', '✗ 聳肩借力'], [10.8, 'good', '✓ 肩膀放鬆往下沉'],
+    [12.4, 'bad', '✗ 只放到一半'], [14.4, 'good', '✓ 慢慢放到接近伸直'],
+    [16, '', 'muscles']
+  ],
+  high_cable_curl: [
+    [5.2, 'bad', '✗ 手肘往下掉'], [7.2, 'good', '✓ 上臂抬到與肩同高'],
+    [8.8, 'bad', '✗ 手肘往前帶'], [10.8, 'good', '✓ 上臂往兩側打開固定'],
+    [12.4, 'bad', '✗ 聳肩'], [14.4, 'good', '✓ 肩膀放鬆往下沉'],
+    [16, '', 'muscles']
+  ],
+  hammer_curl: [
+    [5.2, 'bad', '✗ 掌心往上翻'], [7.2, 'good', '✓ 掌心保持相對'],
+    [8.8, 'bad', '✗ 手肘往外打開'], [10.8, 'good', '✓ 手肘貼近身側'],
+    [12.4, 'bad', '✗ 後仰甩動'], [14.4, 'good', '✓ 身體站直，肚子收緊'],
+    [16, '', 'muscles']
+  ],
+  rope_hammer_curl: [
+    [5.2, 'bad', '✗ 手肘往前抬'], [7.2, 'good', '✓ 手肘貼在身側不動'],
+    [8.8, 'bad', '✗ 只彎到一半'], [10.8, 'good', '✓ 彎到雙手接近胸口'],
+    [12.4, 'bad', '✗ 聳肩'], [14.4, 'good', '✓ 肩膀放鬆往下沉'],
     [16, '', 'muscles']
   ],
   overhead_triceps_ext: [
@@ -2348,7 +2397,7 @@ const A = {
   pickerOpen(d) { ui.picker = { mode: d.mode, rid: d.rid, did: d.did, iid: d.iid, live: !!d.live, sel: [], part: null, q: '' }; openPicker(); },
   pickerPart(d) {
     ui.picker.part = d.v === '全部' ? null : d.v;
-    document.querySelectorAll('[data-a="pickerPart"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === d.v)));
+    $('#picker-parts').innerHTML = pickerChips(); showSubs('pickerPart', d.v);
     $('#picker-list').innerHTML = pickerHTML();
   },
   pickerTap(d) {
@@ -2372,7 +2421,7 @@ const A = {
   },
 
   // 動作庫
-  libFilter(d) { ui.libFilter = d.v; render(); },
+  libFilter(d) { ui.libFilter = d.v; render(); showSubs('libFilter', d.v); },
   fav(d) {
     S.favs = isFav(d.id) ? S.favs.filter((x) => x !== d.id) : [...S.favs, d.id]; save();
     if (route().name === 'library') $('#lib-list').innerHTML = libList(); else render();
