@@ -224,6 +224,13 @@ export const POSES = {
   cable_curl: { ...CURL, w: 'grip', cable: [125, 124], a: { ua: 95, fa: 80 }, b: { fa: -70 } },
   barbell_curl: { ...CURL, w: 'bar' },
   db_curl: CURL,
+  // 上臂貼在斜椅背上，人站在椅背後面
+  incline_pad_curl: { props: bench(140, 168, 102) + pad('M109 42L141 100'), w: 'db', a: { at: [92, 126], t: -75, sh: 96, ua: 62, fa: 58 }, b: { fa: -62 } },
+  // 正面：上臂平舉，手往耳朵彎
+  high_cable_curl: {
+    front: true, props: '<path class="prop" d="M172 130V40M28 130V40"/>', w: 'grip', cable: [172, 46],
+    a: { ...FRONT, th: 86, ua: 2, fa: -4, fs: 1 }, b: { fa: -112, fs: 0.9 }
+  },
   hammer_curl: CURL,
   concentration_curl: { props: bench(60, 100, 99), w: 'db', a: { on: 'hip', at: [90, 96], t: -50, th: 5, sh: 95, ua: 85, fa: 80 }, b: { fa: -70 } },
   ez_skull_crusher: { props: BENCH_PROPS, w: 'bar', a: { ...LYING, ua: -100, fa: -100 }, b: { fa: -195 } },
