@@ -33,7 +33,6 @@ const BENCH = { props: BENCH_PROPS, w: 'bar', a: { ...LYING, ua: -90, fa: -90 },
 const INCLINE_PRESS = { props: INCLINE_PROPS, w: 'db', a: { ...INCLINE, ua: -90, fa: -90 }, b: { ua: 110, fa: -70 } };
 const SHOULDER_PRESS = { props: SEAT + BACKREST, w: 'grip', a: { ...SEATED, ua: 100, fa: -85 }, b: { ua: -85, fa: -88 } };
 const LAT_PULLDOWN = { props: bench(80, 112, 98) + pad('M122 88h1'), w: 'grip', cable: [100, 4], a: { ...SEATED, t: -100, ua: -80, fa: -80 }, b: { ua: 110, fa: -60 } };
-const CHEST_ROW = { props: SEAT + pad('M111 82L120 64'), w: 'grip', a: { ...SEATED, t: -65, ua: 10, fa: 10 }, b: { ua: 160, fa: 15 } };
 const CABLE_ROW = {
   props: bench(55, 95, 111) + pad('M141 98V126'), w: 'grip', cable: [178, 100],
   a: { on: 'hip', at: [75, 108], t: -70, th: -5, sh: 20, ft: -70, ua: 25, fa: 20 }, b: { t: -95, ua: 150, fa: 0 }
@@ -85,9 +84,14 @@ export const POSES = {
   // 背
   lat_pulldown: LAT_PULLDOWN,
   neutral_pulldown: LAT_PULLDOWN,
-  single_arm_pulldown: LAT_PULLDOWN,
-  chest_supported_row: CHEST_ROW,
-  machine_row: CHEST_ROW,
+  single_arm_pulldown: { ...LAT_PULLDOWN, a: { ...LAT_PULLDOWN.a, ua2: 75, fa2: 25 } },
+  // 趴在斜墊上，從下往後上方拉
+  chest_supported_row: {
+    props: pad('M92 71L113 53') + '<path class="prop" d="M102 63V130"/>', w: 'grip',
+    a: { at: [62, 126], th: 115, sh: 105, t: -40, hd: -10, ua: 90, fa: 90 }, b: { ua: 185, fa: 95 }
+  },
+  // 坐直，靠著直立的墊子水平往後拉
+  machine_row: { props: SEAT + pad('M111 86L113 62'), w: 'grip', a: { ...SEATED, t: -85, ua: 10, fa: 5 }, b: { ua: 160, fa: 5 } },
   seated_cable_row: CABLE_ROW,
   cable_row: CABLE_ROW,
   pull_up: PULL_UP,
@@ -116,6 +120,8 @@ export const POSES = {
   arnold_press: { ...SHOULDER_PRESS, w: 'db', a: { ...SEATED, ua: 75, fa: -100 } },
   ohp: { w: 'bar', a: { ua: 70, fa: -100 }, b: { ua: -90, fa: -90 } },
   lateral_raise: LATERAL,
+  seated_lateral_raise: { ...LATERAL, props: SEAT, a: { ...LATERAL.a, ...SEATED_FRONT } },
+  machine_lateral_raise: { ...LATERAL, props: SEAT, w: 'grip', a: { ...LATERAL.a, ...SEATED_FRONT } },
   cable_lateral_raise: { ...LATERAL, w: 'grip', cable: [80, 126] },
   reverse_pec_deck: { ...REAR_FLY, props: SEAT, a: { ...REAR_FLY.a, ...SEATED_FRONT } },
   rear_delt_cable_fly: { ...REAR_FLY, cable: [45, 40] },
