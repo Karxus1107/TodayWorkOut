@@ -12,8 +12,8 @@ const STORE_KEY = 'todayWorkout.v1';
 // ============================================================
 // 常數
 // ============================================================
-const PARTS = ['胸', '背', '肩', '腿', '手臂', '核心'];
-const EQUIPS = ['槓鈴', '啞鈴', '機械', '繩索', '自體重'];
+const PARTS = ['胸', '背', '肩', '腿', '二頭', '三頭', '核心'];
+const EQUIPS = ['繩索', '機械', '啞鈴', '槓鈴', '自體重']; // 動作清單也照這個順序分組
 const GOALS = {
   muscle: ['增肌', '練大肌肉量'], cut: ['減脂', '保留肌肉、降體脂'],
   strength: ['增加力量', '大重量、低次數'], fit: ['維持體能', '規律運動就好']
@@ -79,13 +79,14 @@ const wText = (kg, u = unit()) => `${num(disp(kg, u))} ${u}`;
 // ============================================================
 function defaults() {
   return {
-    v: 3,
+    v: 4,
     settings: {
       onboarded: false, goal: 'muscle', level: 'intermediate', days: 4, minutes: 60, equipment: 'gym',
       appearance: 'system', unit: 'kg', defaultRest: 90, sound: true, autoProgress: true, runGoal: 0, hideInstallTip: false, health: false
     },
     custom: [],       // 自訂動作
     favs: [],         // 收藏的動作 id
+    hidden: [],       // 管理員模式刪掉的內建動作 id；資料還在，可以復原，舊紀錄也照常顯示
     units: {},        // 動作 id → 'kg' 或 'lb'；沒有就用設定的單位
     routines: [],     // 課表
     sessions: [],     // 訓練紀錄（新 → 舊）
@@ -135,9 +136,11 @@ function nextSetText(d) {
   return i < 0 ? `${ex.name} 已完成` : `${ex.name} 第 ${i + 1} 組`;
 }
 
-const allExercises = () => [...BUILTINS, ...S.custom];
+const isHidden = (id) => S.hidden.includes(id);
+const allExercises = () => [...BUILTINS.filter((e) => !isHidden(e.id)), ...S.custom];
 const exById = (id) => BUILTIN_MAP.get(id) || S.custom.find((e) => e.id === id) || null;
-const sortIndex = (e) => (e.custom ? 100000 + (e.created || 0) / 1e13 : e.order);
+/** 清單順序：同器材排一起，器材內再依部位；自訂動作排在同組最後 */
+const sortIndex = (e) => EQUIPS.indexOf(e.equipment) * 1e6 + PARTS.indexOf(e.part) * 1e4 + (e.custom ? 1000 : e.order);
 const isFav = (id) => S.favs.includes(id);
 /** 挑動作時收藏的排最前面，其餘順序不變 */
 const favFirst = (list) => [...list.filter((e) => isFav(e.id)), ...list.filter((e) => !isFav(e.id))];
@@ -163,7 +166,7 @@ function comboOf(key, n, prefs = S.settings) {
   const p = programOf(n);
   return {
     key: 'builtin', n, title: `內建菜單・${p.name}`, name: p.name, subtitle: p.subtitle,
-    days: p.days.map((d) => ({ name: d.name, parts: d.parts, weekdays: [], items: d.items }))
+    days: p.days.map((d) => ({ name: d.name, parts: d.parts, weekdays: [], items: d.items.filter((it) => !isHidden(it.key)) }))
   };
 }
 const combosFor = (n) => [comboOf('builtin', n), comboOf('auto', n)];
@@ -198,7 +201,7 @@ function menuType(name, parts = '') {
   return String(name || '').includes('肩') ? '肩' : '';
 }
 /** 預設單日菜單：取自各天數的內建課表，同名只留一份，再加上不屬於任何課表的單日菜單 */
-const PRESET_MENUS = (() => {
+const ALL_PRESETS = (() => {
   const seen = new Map();
   for (const n of [4, 5, 6, 3, 2]) for (const d of BUILTIN_PROGRAMS[n].days) if (!seen.has(d.name)) seen.set(d.name, d); // 以一週 4 練為基底排前面
   return [...seen.values(), ...EXTRA_MENUS].map((d, i) => ({
@@ -206,6 +209,7 @@ const PRESET_MENUS = (() => {
     items: d.items.map((it, j) => ({ id: `preset-${i + 1}-${j}`, ex: it.key, sets: it.sets, min: it.min, max: it.max, rest: it.rest }))
   })).sort((a, b) => MENU_TYPES.indexOf(a.type) - MENU_TYPES.indexOf(b.type));
 })();
+const presetMenus = () => ALL_PRESETS.map((m) => ({ ...m, items: m.items.filter((it) => !isHidden(it.ex)) })).filter((m) => m.items.length);
 /** 自建單日菜單存在一份 source 為 library 的課表裡（不會被拿來輪替） */
 function libraryOf(state = S) {
   let r = state.routines.find((x) => x.source === 'library');
@@ -216,10 +220,10 @@ function libraryOf(state = S) {
   return r;
 }
 const libraryMenus = () => S.routines.find((x) => x.source === 'library')?.days || [];
-const menuById = (id) => PRESET_MENUS.find((m) => m.id === id) || libraryMenus().find((m) => m.id === id) || null;
+const menuById = (id) => presetMenus().find((m) => m.id === id) || libraryMenus().find((m) => m.id === id) || null;
 function menusFiltered(f) {
   const ok = (m) => f === '全部' || menuType(m.name, m.parts) === f;
-  return { mine: f === '預設' ? [] : libraryMenus().filter((m) => f === '自建' || ok(m)), preset: f === '自建' ? [] : PRESET_MENUS.filter((m) => f === '預設' || ok(m)) };
+  return { mine: f === '預設' ? [] : libraryMenus().filter((m) => f === '自建' || ok(m)), preset: f === '自建' ? [] : presetMenus().filter((m) => f === '預設' || ok(m)) };
 }
 // ---------- 加一天：建議、排位置、名稱同步 ----------
 const MUSCLES = { chest: '胸', back: '背', shoulders: '肩', triceps: '三頭', biceps: '二頭', quads: '股四頭', hams: '腿後側・臀', calves: '小腿', core: '腹部' };
@@ -268,7 +272,7 @@ function suggestMenus(days) {
   const freq = {};
   for (const d of days) for (const k of Object.keys(setsBy(d, muscleOf))) freq[k] = (freq[k] || 0) + 1;
   const have = new Set(days.map((d) => shortDayName(d.name))); const types = new Set();
-  return PRESET_MENUS.filter((m) => !have.has(shortDayName(m.name))).map((m) => {
+  return presetMenus().filter((m) => !have.has(shortDayName(m.name))).map((m) => {
     const by = setsBy(m, muscleOf);
     const gaps = Object.keys(by).filter((k) => (freq[k] || 0) < 2).sort((a, b) => by[b] - by[a]);
     return { m, gaps, score: gaps.reduce((n, k) => n + by[k], 0) / daySets(m) };
@@ -297,6 +301,16 @@ function backupToLibrary(r, state = S) {
   for (const d of r.days) lib.days.push(copyDay(d, { weekdays: [] }));
 }
 
+/** 從所有菜單移除一個動作；回傳的函式可以放回原位 */
+function dropFromMenus(id) {
+  const cut = [];
+  for (const r of S.routines) for (const day of r.days) {
+    day.items.forEach((it, i) => { if (it.ex === id) cut.push([day, i, it]); });
+    day.items = day.items.filter((it) => it.ex !== id);
+  }
+  return () => cut.forEach(([day, i, it]) => day.items.splice(i, 0, it));
+}
+
 function seed() {
   const r = mineRoutine();
   r.active = true;
@@ -308,6 +322,7 @@ function seed() {
  * v2：v1 的「一週 4 練」標成內建課表，並在拉日補上腹肌
  * v3：推薦組合改成直接放進我的課表；原本正在用的「App 推薦」課表搬進我的課表，
  *     我的課表原本每天的菜單先備份到菜單庫，訓練紀錄不動
+ * v4：部位「手臂」拆成二頭和三頭，自訂動作跟著改
  */
 function migrate(state) {
   if ((state.v || 1) < 2) {
@@ -335,6 +350,13 @@ function migrate(state) {
       state.routines.forEach((x) => { x.active = x === mine; });
     }
     state.v = 3;
+  }
+  if (state.v < 4) {
+    for (const e of state.custom) if (e.part === '手臂') {
+      e.part = /三頭/.test(e.name + e.secondary) ? '三頭' : '二頭';
+      if (e.secondary === e.part) e.secondary = '';
+    }
+    state.v = 4;
   }
   return state;
 }
@@ -436,13 +458,12 @@ function streakWeeks() {
 const QUADS = new Set(['hack_squat', 'leg_press', 'back_squat', 'front_squat', 'goblet_squat', 'bulgarian_split_squat', 'walking_lunge', 'leg_extension', 'bw_squat', 'step_up', 'smith_squat', 'hip_abduction']);
 const HAMS = new Set(['rdl', 'db_rdl', 'seated_leg_curl', 'lying_leg_curl', 'hip_thrust', 'glute_bridge', 'cable_kickback']);
 const CALVES = new Set(['standing_calf_raise', 'seated_calf_raise', 'single_leg_calf_raise']);
-const TRI_EXTRA = new Set(['close_grip_bench', 'diamond_push_up', 'bench_dip']);
 void QUADS;
 
 function slotOf(e) {
   switch (e.part) {
     case '胸': return 'chest'; case '背': return 'back'; case '肩': return 'shoulders'; case '核心': return 'core';
-    case '手臂': return e.name.includes('三頭') || TRI_EXTRA.has(e.key) ? 'triceps' : 'biceps';
+    case '二頭': return 'biceps'; case '三頭': return 'triceps';
     case '腿': return CALVES.has(e.key) ? 'calves' : HAMS.has(e.key) ? 'hams' : 'quads';
     default: return 'core';
   }
@@ -455,7 +476,7 @@ const SLOTS = {
   upper: ['chest', 'back', 'shoulders', 'chest', 'back', 'biceps', 'triceps'],
   lower: ['quads', 'hams', 'quads', 'hams', 'calves', 'core', 'quads'],
   push: ['chest', 'chest', 'shoulders', 'shoulders', 'chest', 'triceps', 'triceps'],
-  pull: ['back', 'back', 'back', 'shoulders', 'back', 'biceps', 'biceps'],
+  pull: ['back', 'back', 'back', 'rear', 'back', 'biceps', 'biceps'],
   legs: ['quads', 'hams', 'quads', 'hams', 'quads', 'calves', 'core']
 };
 
@@ -514,9 +535,10 @@ function prescription(goal, level, index) {
 /** 依目標、經驗、時間與器材自動安排一週 n 練（只產生內容，套用時才放進我的課表） */
 function autoCombo(n, prefs = S.settings) {
   const allowed = ACCESS[prefs.equipment]?.[2] || EQUIPS;
-  const pool = BUILTINS.filter((e) => allowed.includes(e.equipment));
+  const pool = BUILTINS.filter((e) => allowed.includes(e.equipment) && !isHidden(e.id));
   const bySlot = {};
   for (const e of pool) (bySlot[slotOf(e)] ||= []).push(e);
+  bySlot.rear = pool.filter((e) => muscleOf(e) === '後三角'); // 拉日的肩部只練後三角
 
   const [split, tpl] = templates(n, prefs.level);
   const wds = autoWeekdays(n);
@@ -774,6 +796,8 @@ function route() {
 }
 function go(path) { location.hash = '#/' + path; }
 
+const toLibrary = () => (route().name === 'library' ? render() : go('library'));
+
 function render() {
   if (!S.settings.onboarded && route().name !== 'onboarding') { ui.ob = null; go('onboarding'); return; }
   const r = route();
@@ -789,7 +813,11 @@ function render() {
   try { html = fn(...r.params); }
   catch (e) { console.error(e); html = `<div class="empty">畫面發生錯誤：${esc(e.message)}<br><button class="link" data-a="go" data-to="today">回到首頁</button></div>`; }
   if (html === null) return; // 該畫面自己轉址了
+  const chipX = ui.lastRoute === location.hash ? $('#view .chips.scroll')?.scrollLeft : null;
   $('#view').innerHTML = html;
+  // 橫向分類列：同一頁重畫時停在原本捲到的位置，換頁進來時讓選中的那顆露出來
+  const row = $('#view .chips.scroll'); const on = row?.querySelector('[aria-pressed="true"]');
+  if (on) row.scrollLeft = chipX ?? on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
   const tab = tabRoutes[r.name] ?? (ui.lastTab || 'today');
   if (tabRoutes[r.name]) ui.lastTab = tab;
   renderTabbar(tab);
@@ -1205,7 +1233,7 @@ function recommendSection() {
   }
   h += `<div class="section-title"><h2>菜單庫</h2><span class="small sub">單日菜單</span></div>
     <button class="card row" style="width:100%;text-align:left" data-a="go" data-to="menus"><span class="ex-icon">${ICON.book}</span>
-      <div class="grow"><div class="h-s">打開菜單庫</div><div class="foot">${PRESET_MENUS.length} 組預設・${libraryMenus().length} 組自建，例如腿日、推日、全身</div></div><span class="chev">${ICON.chev}</span></button>
+      <div class="grow"><div class="h-s">打開菜單庫</div><div class="foot">${presetMenus().length} 組預設・${libraryMenus().length} 組自建，例如腿日、推日、全身</div></div><span class="chev">${ICON.chev}</span></button>
     <button class="btn secondary" data-a="newMenu">＋ 自建單日菜單</button><div class="mt8"></div>`;
   return h;
 }
@@ -1245,7 +1273,7 @@ function vMenus() {
     ${menuChips('menuFilter')}<div id="menu-list" class="mt8">${menuListHTML(ui.menuFilter || '全部')}</div>`;
 }
 function vMenuPreset(id) {
-  const m = PRESET_MENUS.find((x) => x.id === id);
+  const m = presetMenus().find((x) => x.id === id);
   if (!m) { go('menus'); return null; }
   return topbar({ left: backBtn('menus', '菜單庫'), title: '' }) +
     `<div class="kicker">預設單日菜單${m.type ? ' · ' + esc(m.type) : ''}</div><h1 class="h-xl">${esc(m.name)}</h1>
@@ -1388,22 +1416,30 @@ function openPicker() {
 // ============================================================
 function libList() {
   const f = ui.libFilter; const q = ui.libSearch.trim().toLowerCase();
-  const list = allExercises().sort((a, b) => sortIndex(a) - sortIndex(b)).filter((e) =>
-    (f === '全部' || (f === '收藏' && isFav(e.id)) || (f === '自訂' && e.custom) || e.part === f)
+  const list = (f === '已刪除' ? BUILTINS.filter((e) => isHidden(e.id)) : allExercises()).sort((a, b) => sortIndex(a) - sortIndex(b)).filter((e) =>
+    (f === '全部' || f === '已刪除' || (f === '收藏' && isFav(e.id)) || (f === '自訂' && e.custom) || e.part === f)
     && (!q || e.name.toLowerCase().includes(q) || (e.en || '').toLowerCase().includes(q)));
   return `<div class="small sub" style="margin:0 4px 8px">${esc(f)} · 顯示 ${list.length} 個動作</div>
     <div class="card p0 list">${list.map(exRow).join('') || '<div class="empty">沒有符合的動作</div>'}</div>`;
 }
+/** 動作庫每一列右邊：平常是收藏，管理員模式是刪除或復原 */
+function rowAction(e) {
+  const id = esc(e.id);
+  if (isHidden(e.id)) return `<button class="navbtn" data-a="restoreEx" data-id="${id}">復原</button>`;
+  if (S.settings.admin) return `<button class="icon-btn" style="color:var(--danger)" data-a="deleteEx" data-id="${id}" aria-label="刪除${esc(e.name)}">${ICON.trash}</button>`;
+  return `<button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${id}" aria-label="${isFav(e.id) ? '取消收藏' : '收藏'}">${isFav(e.id) ? ICON.starFill : ICON.star}</button>`;
+}
 const exRow = (e) => `<div class="item"><span class="ex-icon">${exIcon(e)}</span>
   <button class="grow" style="text-align:left" data-a="go" data-to="ex/${encodeURIComponent(e.id)}"><div class="name">${esc(e.name)}</div><div class="meta">${esc(e.en ? e.en + ' · ' : '')}${esc(tagLine(e))}</div></button>
-  <button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${esc(e.id)}" aria-label="${isFav(e.id) ? '取消收藏' : '收藏'}">${isFav(e.id) ? ICON.starFill : ICON.star}</button></div>`;
+  ${rowAction(e)}</div>`;
 
 function vLibrary() {
-  const filters = ['全部', '收藏', ...PARTS, '自訂'];
+  const filters = ['全部', '收藏', ...PARTS, '自訂', ...(S.settings.admin ? ['已刪除'] : [])];
+  if (!filters.includes(ui.libFilter)) ui.libFilter = '全部';
   return topbar({ left: backBtn('plans', '菜單'), title: '動作庫', right: `<button class="navbtn" data-a="go" data-to="custom-new">＋ 自訂</button>` }) +
     `<input class="input search" type="search" placeholder="搜尋動作（中文或英文）" value="${esc(ui.libSearch)}" data-in="libSearch">
     <div class="chips scroll">${filters.map((f) => `<button class="chip" data-a="libFilter" data-v="${f}" aria-pressed="${ui.libFilter === f}">${f}</button>`).join('')}</div>
-    <div id="lib-list" class="mt8">${libList()}</div>`;
+    ${S.settings.admin ? '<p class="foot" style="margin:8px 4px 0">管理員模式：按垃圾桶就能刪除動作。</p>' : ''}<div id="lib-list" class="mt8">${libList()}</div>`;
 }
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1560,7 +1596,9 @@ function vExercise(id) {
   return topbar({
     left: backBtn('library', '動作庫'), title: '',
     right: `<button class="icon-btn ${isFav(e.id) ? 'on' : ''}" data-a="fav" data-id="${esc(e.id)}" aria-label="收藏">${isFav(e.id) ? ICON.starFill : ICON.star}</button>`
-  }) + exDetailBody(e) + (e.custom ? `<button class="btn secondary danger mt16" data-a="deleteCustom" data-id="${esc(e.id)}">刪除這個自訂動作</button>` : '');
+  }) + exDetailBody(e) + (e.custom ? `<button class="btn secondary danger mt16" data-a="deleteCustom" data-id="${esc(e.id)}">刪除這個自訂動作</button>`
+    : isHidden(e.id) ? `<button class="btn secondary mt16" data-a="restoreEx" data-id="${esc(e.id)}">復原到動作庫</button>`
+      : S.settings.admin ? `<button class="btn secondary danger mt16" data-a="deleteEx" data-id="${esc(e.id)}">從動作庫刪除</button>` : '');
 }
 
 function vCustomForm() {
@@ -1627,7 +1665,7 @@ function vHistory() {
     <div class="card p0 list">${addBodyBtn}</div>`;
   // 進步曲線
   const trainedIds = new Set(S.sessions.flatMap((s) => s.sets.filter((r) => r.done).map((r) => r.exId)));
-  const trainedEx = allExercises().filter((e) => trainedIds.has(e.id)).sort((a, b) => sortIndex(a) - sortIndex(b));
+  const trainedEx = [...BUILTINS, ...S.custom].filter((e) => trainedIds.has(e.id)).sort((a, b) => sortIndex(a) - sortIndex(b));
   const ce = trainedEx.find((e) => e.id === ui.chartEx) || trainedEx[0];
   if (ce) {
     const hist = [...S.sessions].reverse().map((s) => ({ t: s.start, sets: s.sets.filter((r) => r.done && r.exId === ce.id) })).filter((x) => x.sets.length);
@@ -1751,8 +1789,11 @@ function vMe() {
       <span class="grow">${ui.auto?.folder ? `存到「${esc(ui.auto.folder)}」` : '選擇備份資料夾'}</span>
       <span class="sub">${ui.auto?.failed ? '備份失敗' : ui.auto?.last ? `上次 ${Fmt.monthDay(new Date(ui.auto.last))}` : ui.auto?.folder ? '等待第一筆紀錄' : '未開啟'}</span><span class="chev">${ICON.chev}</span></button></div>
     <div class="group-foot">選一次資料夾，之後離開 App 時會自動存一份，一天一份，保留最近 14 份。建議選 iCloud 雲碟，遺失手機也找得回來。</div>` : ''}
-    <div class="group-label">其他</div><div class="form-group">
+    <div class="group-label">動作庫</div><div class="form-group">
       <button class="fr" data-a="customList"><span class="grow">自訂動作管理</span><span class="sub">${S.custom.length} 個</span><span class="chev">${ICON.chev}</span></button>
+      ${sw('admin', '管理員模式')}</div>
+    <div class="group-foot">打開之後，可以在動作庫刪除重複或有錯的內建動作，之後也能從「已刪除」復原。</div>
+    <div class="group-label">其他</div><div class="form-group">
       <button class="fr" data-a="exportCSV"><span class="grow">匯出訓練紀錄（CSV，可用 Excel 開）</span></button>
       <button class="fr" data-a="exportBackup"><span class="grow">備份全部資料（下載檔案）</span><span class="sub">${S.lastBackup ? `上次 ${Fmt.monthDay(new Date(S.lastBackup))}` : '還沒備份過'}</span></button>
       <label class="fr" style="cursor:pointer"><span class="grow">從備份還原</span><input type="file" accept="application/json,.json" data-ch="importBackup" style="display:none"></label>
@@ -2334,10 +2375,23 @@ const A = {
       label: '刪除', danger: true, run: () => {
         S.custom = S.custom.filter((x) => x.id !== d.id);
         S.favs = S.favs.filter((x) => x !== d.id); delete S.units[d.id];
-        S.routines.forEach((r) => r.days.forEach((day) => { day.items = day.items.filter((it) => it.ex !== d.id); }));
-        save(); go('library');
+        dropFromMenus(d.id);
+        save(); toLibrary();
       }
     }]);
+  },
+  deleteEx(d) {
+    const e = exById(d.id); if (e.custom) { A.deleteCustom(d); return; }
+    const n = S.routines.reduce((a, r) => a + r.days.filter((day) => day.items.some((it) => it.ex === d.id)).length, 0);
+    actionSheet(`從動作庫刪除「${e.name}」？${n ? `你的菜單有 ${n} 天用到它，會一起移除。` : ''}過去的紀錄會保留，之後可以從「已刪除」復原。`, [{
+      label: '刪除', danger: true, run: () => {
+        S.hidden.push(d.id); const putBack = dropFromMenus(d.id); save(); toLibrary();
+        toast(`已刪除「${e.name}」`, () => { S.hidden = S.hidden.filter((x) => x !== d.id); putBack(); save(); render(); toast('已復原'); });
+      }
+    }]);
+  },
+  restoreEx(d) {
+    S.hidden = S.hidden.filter((x) => x !== d.id); save(); render(); toast(`「${exById(d.id).name}」已放回動作庫`);
   },
   customList() { ui.libFilter = '自訂'; ui.libSearch = ''; go('library'); },
 

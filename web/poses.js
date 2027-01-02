@@ -62,6 +62,8 @@ export const POSES = {
     a: { on: 'hip', at: [112, 82], t: 165, th: -10, sh: 80, ft: -10, ua: -90, fa: -90 }, b: { ua: 110, fa: -70 }
   },
   chest_press: { props: SEAT + BACKREST, w: 'grip', a: { ...SEATED, ua: 115, fa: -15 }, b: { ua: 10, fa: 0 } },
+  // 椅背後仰，往前下方推
+  decline_chest_press: { props: SEAT + pad('M91 92L80 60'), w: 'grip', a: { ...SEATED, t: -108, ua: 130, fa: 0 }, b: { ua: 32, fa: 28 } },
   pec_deck: { front: true, props: SEAT, a: { ...SEATED_FRONT, ua: 0, fa: -90 }, b: { as: -0.45 } },
   db_fly: { props: BENCH_PROPS, w: 'db', a: { ...LYING, ua: -90, fa: -86 }, b: { as: -0.08, fs: -0.08 } },
   cable_fly: { front: true, w: 'grip', cable: [165, 40], a: { ...FRONT, th: 86, ua: -10, fa: 5 }, b: { ua: 15, fa: 20, as: 0.1, fs: 0.1 } },
@@ -92,6 +94,25 @@ export const POSES = {
   },
   // 坐直，靠著直立的墊子水平往後拉
   machine_row: { props: SEAT + pad('M111 86L113 62'), w: 'grip', a: { ...SEATED, t: -85, ua: 10, fa: 5 }, b: { ua: 160, fa: 5 } },
+  // 反手：手肘從身體前方貼著往下拉
+  underhand_pulldown: { ...LAT_PULLDOWN, b: { ua: 75, fa: -75 } },
+  // 寬握：手肘往外打開，側面看上臂變短，拉到胸口
+  wide_cable_row: { ...CABLE_ROW, b: { t: -95, ua: 172, as: 0.6, fa: 8 } },
+  // 正面：雙手寬握，兩側的力臂往下壓
+  wide_pulldown_machine: {
+    front: true, props: SEAT + hbar(86, 114, 91) + '<path class="prop" d="M172 38V130M28 38V130"/>', w: 'grip', cable: [172, 38],
+    a: { ...SEATED_FRONT, ua: -55, fa: -70 }, b: { ua: 65, fa: -55 }
+  },
+  // 從前下方往腰側拉，力臂的轉軸在上方
+  low_row: {
+    props: SEAT + pad('M111 86L113 62') + '<path class="prop" d="M160 130V22H140"/>', w: 'grip', cable: [140, 22],
+    a: { ...SEATED, t: -85, ua: 40, fa: 35 }, b: { ua: 140, fa: 25 }
+  },
+  // 從頭部前上方往斜下後方拉
+  high_row: {
+    props: SEAT + pad('M122 88h1') + '<path class="prop" d="M158 130V46L140 26"/>', w: 'grip',
+    a: { ...SEATED, t: -82, ua: -45, fa: -45 }, b: { t: -95, ua: 130, fa: -35 }
+  },
   seated_cable_row: CABLE_ROW,
   cable_row: CABLE_ROW,
   pull_up: PULL_UP,
